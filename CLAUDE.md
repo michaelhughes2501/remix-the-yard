@@ -5,9 +5,9 @@
 
 ## Tech Stack
 - **Frontend**: React 19, TypeScript, Tailwind CSS v4, Vite 6, lucide-react, motion/react
-- **Backend**: Express 4, better-sqlite3, dotenv
+- **Backend**: Express 5, pg (Neon Postgres), PGlite for local runs and tests, dotenv
 - **AI**: @google/genai (Gemini API)
-- **Auth**: Firebase (optional) + custom session tokens in SQLite
+- **Auth**: Firebase (optional) + custom session tokens in Postgres
 
 ## Running the App
 
@@ -40,11 +40,10 @@ src/
   services/        # firebase.ts, geminiService.ts, googleWorkspace.ts
   utils/           # searchUtils.ts
 data/
-  app.db           # SQLite database (auto-created on first run)
 ```
 
 ## Database
-SQLite via `better-sqlite3`. The database auto-creates at `data/app.db` on startup. Schema migrations are done with try/catch `ALTER TABLE` statements at the top of `server.ts` — not a formal migration system.
+Postgres on Neon through `src/db.ts` (`await db.get/all/run(sql, params)`, `?` placeholders). The schema is `migrations/001_init.sql`, applied with `npm run migrate`. Without `DATABASE_URL` outside production, it runs on in-memory PGlite. Add schema changes as new numbered files in `migrations/`, never as startup `ALTER TABLE`s.
 
 **Tables**: users, sessions, password_resets, mentorships, documents, jobs, housing, kites, parole_officers, threads, replies, notifications, job_applications, legal_cases, moderation_logs, connections
 
@@ -79,7 +78,7 @@ APP_URL=          # Base URL (used for OAuth callbacks, optional)
 - Passwords are hashed with Node's built-in `crypto.scryptSync` (per-user random salt, `salt:hash` hex format, `crypto.timingSafeEqual` on verify) — see `hashPassword`/`verifyPassword` in `server.ts`. Not plaintext; this doc previously said otherwise.
 - No formal migration system — schema changes via ALTER TABLE in server.ts startup
 - No test suite
-- Firebase integration is optional/unused if only SQLite is configured
+- Firebase integration is optional/unused; the app's own data is in Postgres
 
 ---
 

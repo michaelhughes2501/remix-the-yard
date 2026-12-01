@@ -75,9 +75,11 @@ API endpoints are defined under `server.ts`. Any path starting with `/api` will 
 The Express server loads the Vite configuration on dynamic boots. Modifying file contents inside `src/` automatically tells the browser to refresh or update changed modules safely.
 
 ### Local Database Checks
-The data lives in Postgres on Neon. The schema is `migrations/001_init.sql`, and `src/db.ts` holds the connection.
+The data lives in Postgres on Neon, in the **The_yard** project. The schema is every file in `migrations/` (applied in name order), and `src/db.ts` holds the connection.
 
 - **Production:** set `DATABASE_URL` (Neon's pooled connection string). The server refuses to start without it.
 - **Create the tables:** `DATABASE_URL_UNPOOLED=... npm run migrate` (safe to run again).
 - **Move old data:** `npm i --no-save better-sqlite3`, then `DATABASE_URL_UNPOOLED=... npm run import:sqlite -- data/app.db`. Run it on a Neon branch first.
+- **Sign-in (Neon Auth):** set `NEON_AUTH_BASE_URL` on the server and `VITE_NEON_AUTH_URL` for the browser build (both the project's Neon Auth URL). Members sign up and sign in with their email; the server checks each request's Neon Auth token (`src/neon-auth.ts`) and creates the member's row on their first visit. Add the site's address under Neon Auth's trusted domains before going live; `localhost` is allowed already. Without these settings, the older username and password sign-in still works for local runs.
+- **Files (Neon Object Storage):** set `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` and `STORAGE_BUCKET` (`uploads`). Uploaded documents and profile photos then go to the bucket (`src/storage.ts`) instead of the database. Get the values from Neon Console > Connect > Storage.
 - **Local runs and tests:** without `DATABASE_URL`, the server uses PGlite, a Postgres that lives in memory, so nothing needs installing. Data is lost on restart. `npm test` runs every API module against it.

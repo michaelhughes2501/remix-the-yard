@@ -43,7 +43,9 @@ data/
 ```
 
 ## Database
-Postgres on Neon through `src/db.ts` (`await db.get/all/run(sql, params)`, `?` placeholders). The schema is `migrations/001_init.sql`, applied with `npm run migrate`. Without `DATABASE_URL` outside production, it runs on in-memory PGlite. Add schema changes as new numbered files in `migrations/`, never as startup `ALTER TABLE`s.
+Postgres on Neon through `src/db.ts` (`await db.get/all/run(sql, params)`, `?` placeholders). The schema is every file in `migrations/`, applied in name order with `npm run migrate`. Without `DATABASE_URL` outside production, it runs on in-memory PGlite. Add schema changes as new numbered files in `migrations/`, never as startup `ALTER TABLE`s.
+
+Sign-in runs on Neon Auth when `NEON_AUTH_BASE_URL` is set (`src/neon-auth.ts`, browser side `src/lib/neon-auth-client.ts`); uploaded files go to Neon Object Storage when the `AWS_*` storage settings are set (`src/storage.ts`). `src/neon-services.test.ts` checks both against local stand-ins.
 
 **Tables**: users, sessions, password_resets, mentorships, documents, jobs, housing, kites, parole_officers, threads, replies, notifications, job_applications, legal_cases, moderation_logs, connections
 

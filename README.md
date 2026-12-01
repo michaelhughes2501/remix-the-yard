@@ -1,6 +1,6 @@
 # The Yard  Yardsite App
 
-A social and utility platform for the formerly incarcerated to connect, find resources, navigate life after prison, and track legal cases. This application features a unified full-stack architecture built with **React**, **TypeScript**, **Tailwind CSS**, and **Express** with a local **SQLite** database.
+A social and utility platform for the formerly incarcerated to connect, find resources, navigate life after prison, and track legal cases. This application features a unified full-stack architecture built with **React**, **TypeScript**, **Tailwind CSS**, and **Express** with a **Postgres** database on Neon.
 
 ---
 
@@ -57,8 +57,7 @@ The codebase is simple and organized:
 │   ├── main.tsx             # DOM mounting entry point
 │   └── types.ts             # Global TypeScript interface agreements
 ├── data/                    # Generated at local runtime
-│   └── app.db               # SQLite local database (generated automatically)
-├── server.ts                # Full-Stack entry point (Express, SQLite setup, APIs, Vite middleware)
+├── server.ts                # Full-Stack entry point (Express, APIs, Vite middleware)
 ├── vite.config.ts           # Bundler config (integrates tailwind, environment overrides)
 ├── firestore.rules          # Security rules for optional Firebase integration
 ├── package.json             # App manifest (scripts, dependencies)
@@ -76,4 +75,9 @@ API endpoints are defined under `server.ts`. Any path starting with `/api` will 
 The Express server loads the Vite configuration on dynamic boots. Modifying file contents inside `src/` automatically tells the browser to refresh or update changed modules safely.
 
 ### Local Database Checks
-When running locally, a SQLite database is initialized at `data/app.db`. Tables for Users, Threads, Responses, DMs (Kites), Job trackers, Housing directories, Notifications, and Documents are generated automatically upon startup.
+The data lives in Postgres on Neon. The schema is `migrations/001_init.sql`, and `src/db.ts` holds the connection.
+
+- **Production:** set `DATABASE_URL` (Neon's pooled connection string). The server refuses to start without it.
+- **Create the tables:** `DATABASE_URL_UNPOOLED=... npm run migrate` (safe to run again).
+- **Move old data:** `npm i --no-save better-sqlite3`, then `DATABASE_URL_UNPOOLED=... npm run import:sqlite -- data/app.db`. Run it on a Neon branch first.
+- **Local runs and tests:** without `DATABASE_URL`, the server uses PGlite, a Postgres that lives in memory, so nothing needs installing. Data is lost on restart. `npm test` runs every API module against it.

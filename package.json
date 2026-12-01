@@ -9,7 +9,10 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "node -e \"require('fs').rmSync('dist', {recursive:true, force:true})\"",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "migrate": "tsx scripts/migrate.ts",
+    "import:sqlite": "tsx scripts/import-sqlite.ts",
+    "test": "tsx --test src/db.test.ts src/api.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.10.0",
@@ -17,7 +20,6 @@
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.1.0",
     "@vitejs/plugin-react": "^6.0.3",
-    "better-sqlite3": "^12.11.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
     "dotenv": "^17.2.3",
@@ -30,11 +32,12 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^10.1.0",
-    "tailwind-merge": "^3.5.0"
+    "tailwind-merge": "^3.5.0",
+    "pg": "^8.16.3",
+    "@electric-sql/pglite": "^0.6.1"
   },
   "devDependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
-    "@types/better-sqlite3": "^7.6.13",
     "@types/express": "^5.0.6",
     "@types/node": "^26.0.1",
     "@types/react": "^19.2.17",
@@ -43,6 +46,7 @@
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "^6.0.3",
-    "vite": "^8.3.4"
+    "vite": "^8.3.4",
+    "@types/pg": "^8.15.5"
   }
 }

@@ -2,6 +2,10 @@ import React, { useState } from 'react';
 import { ShieldCheck, ArrowLeft } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useAuth } from '../AuthContext';
+import { NEON_AUTH_ENABLED, signIn, signUp, requestPasswordReset, resetPassword } from '../lib/neon-auth-client';
+
+// A Neon Auth password-reset link brings the member back with ?token=...
+const RESET_LINK_TOKEN = NEON_AUTH_ENABLED ? new URLSearchParams(window.location.search).get('token') || '' : '';
 
 const MANIFESTO = [
   'COMMUNITY', 'SECOND CHANCES', 'REDEMPTION', 'LEGAL TOOLS',
@@ -11,11 +15,11 @@ const MANIFESTO = [
 type AuthView = 'login' | 'register' | 'forgot' | 'reset';
 
 export default function Auth() {
-  const [view, setView] = useState<AuthView>('login');
+  const [view, setView] = useState<AuthView>(RESET_LINK_TOKEN ? 'reset' : 'login');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [resetToken, setResetToken] = useState('');
+  const [resetToken, setResetToken] = useState(RESET_LINK_TOKEN);
   const [facility, setFacility] = useState('');
   const [location, setLocation] = useState('');
   const [bio, setBio] = useState('');
@@ -23,12 +27,46 @@ export default function Auth() {
   const [successMsg, setSuccessMsg] = useState('');
   const { login } = useAuth();
 
+  // Sign-in through Neon Auth: the account lives there, the profile in The Yard's database.
+  const handleNeonAuth = async () => {
+    if (view === 'login') {
+      const token = await signIn(email, password);
+      const res = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}` } });
+      const data = await res.json();
+      if (!res.ok || !data.user) throw new Error(data.error || 'Authentication failed');
+      login(token, data.user);
+    } else if (view === 'register') {
+      const token = await signUp(email, password, username);
+      const res = await fetch('/api/auth/profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ username, facility, location, bio }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Registration failed');
+      login(token, data.user);
+    } else if (view === 'forgot') {
+      await requestPasswordReset(email);
+      setSuccessMsg('If that email has an account, a link to reset the password is on its way.');
+    } else if (view === 'reset') {
+      await resetPassword(resetToken, password);
+      window.history.replaceState(null, '', window.location.pathname);
+      setSuccessMsg('Password reset successfully. You can now log in.');
+      setView('login');
+      setPassword('');
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setSuccessMsg('');
     
     try {
+      if (NEON_AUTH_ENABLED) {
+        await handleNeonAuth();
+        return;
+      }
       if (view === 'login') {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
@@ -172,7 +210,7 @@ export default function Auth() {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {(view === 'login' || view === 'register') && (
+          {(view === 'register' || (view === 'login' && !NEON_AUTH_ENABLED)) && (
             <div>
               <label className="block text-xs uppercase tracking-widest font-bold mb-1">Username</label>
               <input 
@@ -185,7 +223,7 @@ export default function Auth() {
             </div>
           )}
 
-          {(view === 'register' || view === 'forgot') && (
+          {(view === 'register' || view === 'forgot' || (view === 'login' && NEON_AUTH_ENABLED)) && (
             <div>
               <label className="block text-xs uppercase tracking-widest font-bold mb-1">Email</label>
               <input 

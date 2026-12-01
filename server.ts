@@ -6,6 +6,8 @@ import { createServer as createViteServer } from "vite";
 import path from "path";
 import { fileURLToPath } from "url";
 import { createDb, isUniqueViolation } from "./src/db.ts";
+import { neonAuthConfig, createTokenVerifier, baseUsername, type NeonAuthClaims } from "./src/neon-auth.ts";
+import { createStorage, splitDataUrl } from "./src/storage.ts";
 import crypto from "crypto";
 import fs from "fs";
 import { GoogleGenAI } from "@google/genai";
@@ -64,6 +66,56 @@ function verifyPassword(password: string, stored: string): boolean {
 // migrations/001_init.sql (`npm run migrate`). See src/db.ts for local runs.
 const db = await createDb(process.env, process.env.NODE_ENV === "production");
 
+// Sign-in: Neon Auth when NEON_AUTH_BASE_URL is set (see src/neon-auth.ts).
+// Without it, the older username and password sign-in below still works, for
+// local runs and tests.
+const neonAuth = neonAuthConfig(process.env);
+const verifyNeonToken = neonAuth ? createTokenVerifier(neonAuth) : null;
+
+// Uploaded files: Neon Object Storage when its settings are present (see src/storage.ts).
+const storage = createStorage(process.env);
+
+/** The member's row for a Neon Auth sign-in, created the first time they sign in. */
+async function memberForNeonUser(claims: NeonAuthClaims): Promise<{ id: string; is_suspended: number } | null> {
+  const existing = (await db.get("SELECT id, is_suspended FROM users WHERE id = ?", [claims.id])) as any;
+  if (existing) return existing;
+  const base = baseUsername(claims);
+  // Another account may already hold this email (for example, one imported from
+  // the old SQLite data); the new row then starts without an email.
+  const emailTaken = claims.email ? await db.get("SELECT 1 FROM users WHERE email = ?", [claims.email]) : null;
+  const email = emailTaken ? null : claims.email;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const username = attempt === 0 ? base : `${base.slice(0, 15)}_${crypto.randomInt(1000, 99999)}`;
+    try {
+      await db.run("INSERT INTO users (id, username, email) VALUES (?, ?, ?)", [claims.id, username, email]);
+      return { id: claims.id, is_suspended: 0 };
+    } catch (e) {
+      if (!isUniqueViolation(e)) throw e;
+      const raced = (await db.get("SELECT id, is_suspended FROM users WHERE id = ?", [claims.id])) as any;
+      if (raced) return raced;
+    }
+  }
+  return null;
+}
+
+/** Removes a member's stored files from object storage. Best effort: the rows go either way. */
+async function removeStoredFiles(where: string, params: unknown[]) {
+  if (!storage) return;
+  const rows = (await db.all(`SELECT storage_key FROM documents WHERE storage_key IS NOT NULL AND ${where}`, params)) as any[];
+  for (const row of rows) {
+    await storage.remove(row.storage_key).catch((err) => console.error("Could not remove stored file:", err));
+  }
+}
+
+/** A document's file as the browser sent it (a data URL), from object storage or the database. */
+async function documentFileData(doc: { storage_key?: string | null; file_data?: string | null }): Promise<string | null> {
+  if (doc.storage_key && storage) {
+    const bytes = await storage.get(doc.storage_key);
+    return `${doc.file_data || ""}${bytes.toString("base64")}`;
+  }
+  return doc.file_data || null;
+}
+
 /**
  * Configures and starts the Express server, including middleware, API routes, and environment-specific frontend serving.
  */
@@ -74,12 +126,14 @@ async function startServer() {
   app.use(express.json({ limit: '1mb' }));
   const largeBodyParser = express.json({ limit: '50mb' });
   app.set("trust proxy", 1);
+  // The browser talks to Neon Auth directly to sign in.
+  const neonAuthOrigin = neonAuth ? [new URL(neonAuth.baseUrl).origin] : [];
   const devCspDirectives = {
     defaultSrc: ["'self'"],
     scriptSrc: ["'self'", "'unsafe-eval'", "'unsafe-inline'", "https://va.vercel-scripts.com"],
     styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
     imgSrc: ["'self'", "data:", "blob:"],
-    connectSrc: ["'self'", "https://*.googleapis.com", "ws:", "wss:"],
+    connectSrc: ["'self'", "https://*.googleapis.com", "ws:", "wss:", ...neonAuthOrigin],
     fontSrc: ["'self'", "https://fonts.gstatic.com"],
     objectSrc: ["'none'"],
     frameSrc: ["'none'"],
@@ -89,7 +143,7 @@ async function startServer() {
     scriptSrc: ["'self'"],
     styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
     imgSrc: ["'self'", "data:", "blob:"],
-    connectSrc: ["'self'", "https://*.googleapis.com"],
+    connectSrc: ["'self'", "https://*.googleapis.com", ...neonAuthOrigin],
     fontSrc: ["'self'", "https://fonts.gstatic.com"],
     objectSrc: ["'none'"],
     frameSrc: ["'none'"],
@@ -148,6 +202,19 @@ async function startServer() {
     if (!authHeader) return res.status(401).json({ error: "No token" });
     const [scheme, token] = authHeader.split(" ");
     if (scheme !== "Bearer" || !token) return res.status(401).json({ error: "Invalid token format" });
+    if (verifyNeonToken) {
+      let claims: NeonAuthClaims;
+      try {
+        claims = await verifyNeonToken(token);
+      } catch {
+        return res.status(401).json({ error: "Invalid or expired sign-in. Please sign in again." });
+      }
+      const member = await memberForNeonUser(claims);
+      if (!member) return res.status(409).json({ error: "Could not set up your account. Please try again." });
+      if (member.is_suspended === 1) return res.status(403).json({ error: "Account suspended" });
+      req.userId = member.id;
+      return next();
+    }
     const session = (await db.get("SELECT user_id, expires_at FROM sessions WHERE token = ?", [token])) as any;
     if (!session) return res.status(401).json({ error: "Invalid token" });
     if (session.expires_at && Date.parse(session.expires_at) < Date.now()) {
@@ -170,6 +237,30 @@ async function startServer() {
   });
 
   // Auth Routes
+  // With Neon Auth on, accounts and passwords live there and these older routes are off.
+  const legacyAuthOnly = (_req: any, res: any, next: any) =>
+    neonAuth ? res.status(410).json({ error: "Sign-in now goes through Neon Auth." }) : next();
+  app.use(["/api/auth/register", "/api/auth/login", "/api/auth/logout", "/api/auth/forgot-password", "/api/auth/reset-password"], legacyAuthOnly);
+
+  // Fills in a member's profile after they create a Neon Auth account (or edit it later).
+  app.post("/api/auth/profile", requireAuth, async (req: any, res) => {
+    const { username, facility, location, bio } = req.body || {};
+    if (username !== undefined && (typeof username !== "string" || !/^[A-Za-z0-9_]{3,30}$/.test(username))) {
+      return res.status(400).json({ error: "Usernames are 3 to 30 letters, numbers or underscores." });
+    }
+    try {
+      await db.run(
+        "UPDATE users SET username = COALESCE(?, username), facility = COALESCE(?, facility), location = COALESCE(?, location), bio = COALESCE(?, bio) WHERE id = ?",
+        [username ?? null, facility ?? null, location ?? null, bio ?? null, req.userId],
+      );
+    } catch (e) {
+      if (!isUniqueViolation(e)) throw e;
+      return res.status(400).json({ error: "That username is taken." });
+    }
+    const user = (await db.get("SELECT id, username, email, facility, location, bio, is_admin, role, avatar_url FROM users WHERE id = ?", [req.userId])) as any;
+    res.json({ user });
+  });
+
   app.post("/api/auth/register", authLimiter, async (req, res) => {
     const { username, email, password, facility, location, bio } = req.body;
     try {
@@ -430,25 +521,34 @@ async function startServer() {
       return res.status(400).json({ error: "Missing required fields" });
     }
     const id = crypto.randomUUID();
-    (await db.run("INSERT INTO documents (id, user_id, title, category, file_name, file_type, file_data) VALUES (?, ?, ?, ?, ?, ?, ?)", [id, req.userId, title, category, file_name, file_type, file_data]));
+    if (storage) {
+      // The file goes to object storage; the row keeps its data URL header so it comes back as sent.
+      const { header, bytes } = splitDataUrl(String(file_data));
+      const key = `documents/${req.userId}/${id}`;
+      await storage.put(key, bytes, file_type);
+      (await db.run("INSERT INTO documents (id, user_id, title, category, file_name, file_type, file_data, storage_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [id, req.userId, title, category, file_name, file_type, header, key]));
+    } else {
+      (await db.run("INSERT INTO documents (id, user_id, title, category, file_name, file_type, file_data) VALUES (?, ?, ?, ?, ?, ?, ?)", [id, req.userId, title, category, file_name, file_type, file_data]));
+    }
     res.json({ success: true, id });
   });
 
   app.get("/api/documents/:id/download", requireAuth, async (req: any, res) => {
-    const doc = (await db.get("SELECT file_name, file_type, file_data FROM documents WHERE id = ? AND user_id = ?", [req.params.id, req.userId])) as any;
+    const doc = (await db.get("SELECT file_name, file_type, file_data, storage_key FROM documents WHERE id = ? AND user_id = ?", [req.params.id, req.userId])) as any;
     if (!doc) return res.status(404).json({ error: "Document not found" });
-    res.json({ file_data: doc.file_data, file_name: doc.file_name, file_type: doc.file_type });
+    res.json({ file_data: await documentFileData(doc), file_name: doc.file_name, file_type: doc.file_type });
   });
 
   app.delete("/api/documents/:id", requireAuth, async (req: any, res) => {
+    await removeStoredFiles("id = ? AND user_id = ?", [req.params.id, req.userId]);
     (await db.run("DELETE FROM documents WHERE id = ? AND user_id = ?", [req.params.id, req.userId]));
     res.json({ success: true });
   });
 
   app.get("/api/avatar/:docId", requireAuth, mediaLimiter, async (req: any, res) => {
     try {
-      const doc = (await db.get("SELECT file_type, file_data FROM documents WHERE id = ?", [req.params.docId])) as any;
-      if (!doc || !doc.file_data) {
+      const doc = (await db.get("SELECT file_type, file_data, storage_key FROM documents WHERE id = ?", [req.params.docId])) as any;
+      if (!doc || (!doc.file_data && !doc.storage_key)) {
         return res.status(404).send("Avatar not found");
       }
       if (!doc.file_type || !doc.file_type.startsWith("image/") || doc.file_type === "image/svg+xml") {
@@ -464,7 +564,7 @@ async function startServer() {
       if (!authorized) {
         return res.status(404).send("Avatar not found");
       }
-      let base64Data = doc.file_data;
+      let base64Data = (await documentFileData(doc)) || "";
       if (base64Data.includes(";base64,")) {
         base64Data = base64Data.split(";base64,")[1];
       }
@@ -888,7 +988,8 @@ async function startServer() {
     // Delete user's threads
     (await db.run("DELETE FROM threads WHERE author_id = ?", [userId]));
     
-    // Delete user's documents
+    // Delete user's documents, and their files in object storage
+    await removeStoredFiles("user_id = ?", [userId]);
     (await db.run("DELETE FROM documents WHERE user_id = ?", [userId]));
     
     // Delete user's sessions
@@ -915,8 +1016,11 @@ async function startServer() {
     // Delete user's housing
     (await db.run("DELETE FROM housing WHERE posted_by = ?", [userId]));
     
-    // Finally, delete the user
+    // Finally, delete the user, and their Neon Auth account when sign-in runs there
     (await db.run("DELETE FROM users WHERE id = ?", [userId]));
+    if (neonAuth) {
+      await db.run('DELETE FROM neon_auth."user" WHERE id::text = ?', [userId]).catch((err) => console.error("Could not remove the Neon Auth account:", err));
+    }
     
     // Log the action
     (await db.run("INSERT INTO moderation_logs (id, moderator_id, action, target_type, target_id) VALUES (?, ?, ?, ?, ?)", [crypto.randomUUID(), req.userId, 'delete_user', 'user', userId]));

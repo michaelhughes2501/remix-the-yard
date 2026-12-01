@@ -15,7 +15,7 @@
     "test": "tsx --test src/db.test.ts src/api.test.ts src/neon-services.test.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.965.0",
+    "@aws-sdk/client-s3": "^3.1170.0",
     "@electric-sql/pglite": "^0.6.1",
     "@google/genai": "^2.10.0",
     "@neon/auth": "^0.8.2",

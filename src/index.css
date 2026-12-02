@@ -1,10 +1,146 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,700;1,400;1,700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=JetBrains+Mono:wght@400;500&display=swap');
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-serif: "Playfair Display", serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Playfair Display", Georgia, serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --bg-parchment: #E6DFD5;
+  --bg-card: #F6F2EB;
+  --bg-card-subtle: #EFE7DC;
+  --bg-espresso: #261F1A;
+  --text-espresso: #261F1A;
+  --text-muted: #70655B;
+  --accent-terracotta: #984B27;
+  --accent-gold: #C69249;
+  --border-warm: #D8CFC2;
+}
+
+/* Base architectural drafting grid on warm parchment canvas */
+body {
+  background-color: var(--bg-parchment);
+  color: var(--text-espresso);
+  font-family: var(--font-sans);
+  background-image:
+    linear-gradient(to right, rgba(38, 31, 26, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(38, 31, 26, 0.055) 1px, transparent 1px);
+  background-size: 72px 72px;
+}
+
+.wayfare-grid-bg {
+  background-color: var(--bg-parchment);
+  background-image:
+    linear-gradient(to right, rgba(38, 31, 26, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(38, 31, 26, 0.055) 1px, transparent 1px);
+  background-size: 72px 72px;
+}
+
+/* Harmonize existing program surfaces with the Wayfare / Taste-Trail palette */
+.bg-\[\#E4E3E0\] {
+  background-color: #E6DFD5 !important;
+}
+
+.bg-white {
+  background-color: #F6F2EB !important;
+}
+
+.bg-\[\#141414\] {
+  background-color: #261F1A !important;
+}
+
+.text-\[\#141414\] {
+  color: #261F1A !important;
+}
+
+.text-\[\#E4E3E0\] {
+  color: #F6F2EB !important;
+}
+
+.border-\[\#141414\] {
+  border-color: #D6CCC0 !important;
+}
+
+.border-\[\#141414\]\/10,
+.border-\[\#141414\]\/15,
+.border-\[\#141414\]\/20,
+.border-\[\#141414\]\/40 {
+  border-color: rgba(38, 31, 26, 0.12) !important;
+}
+
+/* Soft rounded card aesthetic replacing harsh brutalist shadows */
+main section > div.bg-white,
+main div.bg-white.border,
+main div.bg-white.border-2 {
+  border-radius: 1rem;
+  border-width: 1px !important;
+  border-color: #DAD0C3 !important;
+  box-shadow: 0 2px 10px rgba(38, 31, 26, 0.03) !important;
+}
+
+/* Smooth transitions */
+body, div, nav, button, input, textarea, select, h1, h2, h3, h4, h5, h6, p, span, section {
+  transition-property: background-color, border-color, color, opacity, transform;
+  transition-duration: 180ms;
+}
+
+/* -------------------------------------------------------------
+ * Dark Mode Support (Deep Espresso Trail Night Theme)
+ * ------------------------------------------------------------- */
+.dark {
+  color-scheme: dark;
+}
+
+.dark body,
+.dark .wayfare-grid-bg,
+.dark .min-h-screen {
+  background-color: #191411 !important;
+  color: #F3EDE4 !important;
+  background-image:
+    linear-gradient(to right, rgba(243, 237, 228, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(243, 237, 228, 0.04) 1px, transparent 1px);
+  background-size: 72px 72px;
+}
+
+.dark .bg-\[\#E4E3E0\],
+.dark .bg-\[\#E6DFD5\] {
+  background-color: #191411 !important;
+  color: #F3EDE4 !important;
+}
+
+.dark .bg-white,
+.dark .bg-\[\#F6F2EB\] {
+  background-color: #241D18 !important;
+  color: #F3EDE4 !important;
+}
+
+.dark .bg-\[\#EFE5D8\],
+.dark .bg-neutral-50,
+.dark .bg-neutral-100,
+.dark .bg-zinc-50 {
+  background-color: #2C231D !important;
+}
+
+.dark .border-\[\#141414\],
+.dark .border-\[\#D8CFC2\],
+.dark .border-\[\#DAD0C3\] {
+  border-color: #3D322A !important;
+}
+
+.dark .text-\[\#141414\],
+.dark .text-\[\#261F1A\] {
+  color: #F3EDE4 !important;
+}
+
+.dark input,
+.dark textarea,
+.dark select {
+  background-color: #241D18 !important;
+  color: #F3EDE4 !important;
+  border-color: #3D322A !important;
 }
 
 /* ── Editorial / brutalist motion primitives ──────────────── */

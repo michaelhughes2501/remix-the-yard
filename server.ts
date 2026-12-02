@@ -128,22 +128,30 @@ async function startServer() {
   app.set("trust proxy", 1);
   // The browser talks to Neon Auth directly to sign in.
   const neonAuthOrigin = neonAuth ? [new URL(neonAuth.baseUrl).origin] : [];
+  // The Nearby Services map loads Google's Maps JavaScript API; its origins are
+  // allowed only when a Maps key is configured for the build.
+  const mapsOn = Boolean((process.env.GOOGLE_MAPS_PLATFORM_KEY || process.env.VITE_GOOGLE_MAPS_PLATFORM_KEY || "").trim());
+  const mapsScript = mapsOn ? ["https://maps.googleapis.com"] : [];
+  const mapsImg = mapsOn ? ["https://maps.gstatic.com", "https://*.googleapis.com", "https://*.ggpht.com"] : [];
+  const mapsConnect = mapsOn ? ["https://maps.gstatic.com"] : [];
   const devCspDirectives = {
     defaultSrc: ["'self'"],
-    scriptSrc: ["'self'", "'unsafe-eval'", "'unsafe-inline'", "https://va.vercel-scripts.com"],
+    scriptSrc: ["'self'", "'unsafe-eval'", "'unsafe-inline'", "https://va.vercel-scripts.com", ...mapsScript],
     styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-    imgSrc: ["'self'", "data:", "blob:"],
-    connectSrc: ["'self'", "https://*.googleapis.com", "ws:", "wss:", ...neonAuthOrigin],
+    imgSrc: ["'self'", "data:", "blob:", ...mapsImg],
+    connectSrc: ["'self'", "https://*.googleapis.com", "ws:", "wss:", ...neonAuthOrigin, ...mapsConnect],
+    workerSrc: ["'self'", "blob:"],
     fontSrc: ["'self'", "https://fonts.gstatic.com"],
     objectSrc: ["'none'"],
     frameSrc: ["'none'"],
   };
   const prodCspDirectives = {
     defaultSrc: ["'self'"],
-    scriptSrc: ["'self'"],
+    scriptSrc: ["'self'", ...mapsScript],
     styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-    imgSrc: ["'self'", "data:", "blob:"],
-    connectSrc: ["'self'", "https://*.googleapis.com", ...neonAuthOrigin],
+    imgSrc: ["'self'", "data:", "blob:", ...mapsImg],
+    connectSrc: ["'self'", "https://*.googleapis.com", ...neonAuthOrigin, ...mapsConnect],
+    workerSrc: ["'self'", "blob:"],
     fontSrc: ["'self'", "https://fonts.gstatic.com"],
     objectSrc: ["'none'"],
     frameSrc: ["'none'"],

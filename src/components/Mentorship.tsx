@@ -531,7 +531,7 @@ export default function MentorshipTab() {
     localStorage.setItem(`mentorship_milestones_${mentorship.id}`, JSON.stringify(updatedList));
 
     try {
-      await fetch(`/api/mentorships/${mentorship.id}/milestones`, {
+      await fetch(`/api/mentorships/${encodeURIComponent(mentorship.id)}/milestones`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -570,7 +570,7 @@ export default function MentorshipTab() {
     setNewMilestoneTitle(prev => ({ ...prev, [mentorship.id]: '' }));
 
     try {
-      await fetch(`/api/mentorships/${mentorship.id}/milestones`, {
+      await fetch(`/api/mentorships/${encodeURIComponent(mentorship.id)}/milestones`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',

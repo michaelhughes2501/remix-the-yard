@@ -391,7 +391,7 @@ export async function updateGoogleCalendarEvent(eventId: string, summary: string
     }
   };
 
-  const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${eventId}`, {
+  const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`, {
     method: 'PUT',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -454,7 +454,7 @@ export async function listGoogleTasks(taskListId: string) {
   const token = getGoogleAccessToken();
   if (!token) throw new Error('Google Workspace not connected.');
 
-  const res = await fetch(`https://tasks.googleapis.com/tasks/v1/lists/${taskListId}/tasks`, {
+  const res = await fetch(`https://tasks.googleapis.com/tasks/v1/lists/${encodeURIComponent(taskListId)}/tasks`, {
     headers: { Authorization: `Bearer ${token}` }
   });
   if (!res.ok) {
@@ -469,7 +469,7 @@ export async function createGoogleTask(taskListId: string, title: string, notes?
   const token = getGoogleAccessToken();
   if (!token) throw new Error('Google Workspace not connected.');
 
-  const res = await fetch(`https://tasks.googleapis.com/tasks/v1/lists/${taskListId}/tasks`, {
+  const res = await fetch(`https://tasks.googleapis.com/tasks/v1/lists/${encodeURIComponent(taskListId)}/tasks`, {
     method: 'POST',
     headers: { 
       Authorization: `Bearer ${token}`,
@@ -660,7 +660,7 @@ export async function createGoogleSlideDeckWithSlides(
       });
     });
 
-    await fetch(`https://slides.googleapis.com/v1/presentations/${presentationId}:batchUpdate`, {
+    await fetch(`https://slides.googleapis.com/v1/presentations/${encodeURIComponent(presentationId)}:batchUpdate`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -737,7 +737,7 @@ export async function listGoogleKeepNotes(): Promise<KeepNoteItem[]> {
       if (res.ok) {
         const data = await res.json();
         const apiNotes: KeepNoteItem[] = (data.notes || []).map((n: any) => ({
-          id: n.name || `keep-${Math.random().toString(36).slice(2, 9)}`,
+          id: n.name || `keep-${crypto.randomUUID()}`,
           name: n.name,
           title: n.title || 'Untitled Keep Note',
           body: n.body?.text?.text || '',

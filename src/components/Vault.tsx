@@ -199,7 +199,7 @@ export default function Vault() {
     setDocuments(prev => prev.map(d => d.id === doc.id ? { ...d, category: targetCategory } : d));
 
     try {
-      const res = await fetch(`/api/documents/${doc.id}`, {
+      const res = await fetch(`/api/documents/${encodeURIComponent(doc.id)}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',

@@ -123,7 +123,7 @@ export default function Profile() {
     e.preventDefault();
     if (!newGoalText.trim()) return;
     const newGoal: CustomGoal = {
-      id: 'g-' + Math.random().toString(36).substring(2, 9),
+      id: 'g-' + crypto.randomUUID(),
       text: newGoalText.trim(),
       completed: false
     };

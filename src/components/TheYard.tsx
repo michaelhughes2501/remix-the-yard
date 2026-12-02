@@ -309,7 +309,7 @@ export default function TheYard() {
     if (!user?.id) return;
     const storageKey = `recent_activities_${user.id}`;
     const newActivity: ActivityItem = {
-      id: Math.random().toString(36).substring(2, 11),
+      id: crypto.randomUUID(),
       type,
       title,
       description,
@@ -394,7 +394,7 @@ export default function TheYard() {
 
     setIsSubmittingComment(prev => ({ ...prev, [testimonialId]: true }));
     try {
-      const res = await fetch(`/api/testimonials/${testimonialId}/comments`, {
+      const res = await fetch(`/api/testimonials/${encodeURIComponent(testimonialId)}/comments`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -582,7 +582,7 @@ export default function TheYard() {
 
   const handleLikeTestimonial = async (id: string) => {
     try {
-      const res = await fetch(`/api/testimonials/${id}/like`, {
+      const res = await fetch(`/api/testimonials/${encodeURIComponent(id)}/like`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

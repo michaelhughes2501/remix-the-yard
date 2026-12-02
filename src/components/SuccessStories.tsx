@@ -223,7 +223,7 @@ export default function SuccessStories({
 
     setIsSubmittingComment(prev => ({ ...prev, [storyId]: true }));
     try {
-      const res = await fetch(`/api/testimonials/${storyId}/comments`, {
+      const res = await fetch(`/api/testimonials/${encodeURIComponent(storyId)}/comments`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

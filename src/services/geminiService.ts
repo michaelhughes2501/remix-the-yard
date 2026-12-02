@@ -10,6 +10,16 @@ function jsonPost(token: string | null, body: unknown): RequestInit {
   };
 }
 
+export interface AIChatMessage {
+  role: 'user' | 'model';
+  text: string;
+}
+
+export interface AIChatResponse {
+  text: string;
+  suggestedTabs?: { tab: string; subTab?: string; label: string }[];
+}
+
 async function readJson<T>(request: Promise<Response>, fallbackError: string): Promise<T> {
   const res = await request;
   const data = await res.json().catch(() => {
@@ -22,6 +32,14 @@ async function readJson<T>(request: Promise<Response>, fallbackError: string): P
 }
 
 export const geminiService = {
+  /** The AI Guide: answers with text plus up to three tabs it suggests opening. */
+  async chatWithAssistant(token: string | null, messages: AIChatMessage[], activeTab?: string) {
+    return readJson<AIChatResponse>(
+      fetch('/api/ai/chat', jsonPost(token, { messages, activeTab })),
+      'AI Guide request failed.',
+    );
+  },
+
   async searchCourtDocket(token: string | null, state: string, query: string) {
     return readJson<{ text: string; candidates: any[] }>(
       fetch('/api/ai/docket-search', jsonPost(token, { state, query })),

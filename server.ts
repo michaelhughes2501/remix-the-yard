@@ -128,22 +128,30 @@ async function startServer() {
   app.set("trust proxy", 1);
   // The browser talks to Neon Auth directly to sign in.
   const neonAuthOrigin = neonAuth ? [new URL(neonAuth.baseUrl).origin] : [];
+  // The Nearby Services map loads Google's Maps JavaScript API; its origins are
+  // allowed only when a Maps key is configured for the build.
+  const mapsOn = Boolean((process.env.GOOGLE_MAPS_PLATFORM_KEY || process.env.VITE_GOOGLE_MAPS_PLATFORM_KEY || "").trim());
+  const mapsScript = mapsOn ? ["https://maps.googleapis.com"] : [];
+  const mapsImg = mapsOn ? ["https://maps.gstatic.com", "https://*.googleapis.com", "https://*.ggpht.com"] : [];
+  const mapsConnect = mapsOn ? ["https://maps.gstatic.com"] : [];
   const devCspDirectives = {
     defaultSrc: ["'self'"],
-    scriptSrc: ["'self'", "'unsafe-eval'", "'unsafe-inline'", "https://va.vercel-scripts.com"],
+    scriptSrc: ["'self'", "'unsafe-eval'", "'unsafe-inline'", "https://va.vercel-scripts.com", ...mapsScript],
     styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-    imgSrc: ["'self'", "data:", "blob:"],
-    connectSrc: ["'self'", "https://*.googleapis.com", "ws:", "wss:", ...neonAuthOrigin],
+    imgSrc: ["'self'", "data:", "blob:", ...mapsImg],
+    connectSrc: ["'self'", "https://*.googleapis.com", "ws:", "wss:", ...neonAuthOrigin, ...mapsConnect],
+    workerSrc: ["'self'", "blob:"],
     fontSrc: ["'self'", "https://fonts.gstatic.com"],
     objectSrc: ["'none'"],
     frameSrc: ["'none'"],
   };
   const prodCspDirectives = {
     defaultSrc: ["'self'"],
-    scriptSrc: ["'self'"],
+    scriptSrc: ["'self'", ...mapsScript],
     styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-    imgSrc: ["'self'", "data:", "blob:"],
-    connectSrc: ["'self'", "https://*.googleapis.com", ...neonAuthOrigin],
+    imgSrc: ["'self'", "data:", "blob:", ...mapsImg],
+    connectSrc: ["'self'", "https://*.googleapis.com", ...neonAuthOrigin, ...mapsConnect],
+    workerSrc: ["'self'", "blob:"],
     fontSrc: ["'self'", "https://fonts.gstatic.com"],
     objectSrc: ["'none'"],
     frameSrc: ["'none'"],
@@ -172,8 +180,18 @@ async function startServer() {
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: "Too many requests, please try again later." },
-    skip: (req) => req.originalUrl.startsWith("/api/auth/"),
+    // Video calls poll for signals about once a second, so they have their own limit below.
+    skip: (req) => req.originalUrl.startsWith("/api/auth/") || req.originalUrl.startsWith("/api/video-"),
   });
+
+  const videoLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 240,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many requests, please try again later." },
+  });
+  app.use(["/api/video-calls", "/api/video-signals"], videoLimiter);
 
   app.use("/api/auth/login", authLimiter);
   app.use("/api/auth/register", authLimiter);
@@ -349,8 +367,12 @@ async function startServer() {
   });
 
   // Data Routes
+  // Profile fields that come back as true/false and the optional ones a member can fill in.
+  const PROFILE_TEXT_FIELDS = ["public_status", "interests", "gender", "pronouns", "looking_for", "relationship_status", "incarceration_details"] as const;
+  const PROFILE_TEXT_LIMIT = 2000;
+
   app.get("/api/users", requireAuth, async (req: any, res) => {
-    const users = (await db.all("SELECT id, username as name, facility as history, location, bio, is_mentor, hide_location, hide_history, is_admin, role, avatar_url FROM users WHERE id != ?", [req.userId]));
+    const users = (await db.all("SELECT id, username as name, facility as history, location, bio, is_mentor, hide_location, hide_history, is_admin, role, avatar_url, public_status, interests, looking_to_meet, age, gender, pronouns, looking_for, relationship_status, incarceration_details FROM users WHERE id != ?", [req.userId]));
     // Filter out hidden fields
     const sanitizedUsers = users.map((u: any) => ({
       id: u.id,
@@ -361,26 +383,60 @@ async function startServer() {
       role: u.role === 'user' && u.is_admin === 1 ? 'super_admin' : u.role,
       history: u.hide_history ? "Hidden" : u.history,
       location: u.hide_location ? "Hidden" : u.location,
-      avatar_url: u.avatar_url
+      avatar_url: u.avatar_url,
+      public_status: u.public_status || "",
+      interests: u.interests || "",
+      looking_to_meet: u.looking_to_meet === 1,
+      age: u.age,
+      gender: u.gender || "",
+      pronouns: u.pronouns || "",
+      looking_for: u.looking_for || "",
+      relationship_status: u.relationship_status || "",
+      // Incarceration details follow the member's "hide my history" setting.
+      incarceration_details: u.hide_history ? "" : (u.incarceration_details || "")
     }));
     res.json(sanitizedUsers);
   });
 
   app.get("/api/users/profile", requireAuth, async (req: any, res) => {
-    const user = (await db.get("SELECT id, username as name, facility as history, location, bio, is_mentor, hide_location, hide_history, is_admin, role, avatar_url FROM users WHERE id = ?", [req.userId]));
+    const user = (await db.get("SELECT id, username as name, facility as history, location, bio, is_mentor, hide_location, hide_history, is_admin, role, avatar_url, public_status, interests, looking_to_meet, wellness_reminders, wellness_reminder_time, age, gender, pronouns, looking_for, relationship_status, incarceration_details FROM users WHERE id = ?", [req.userId]));
     if (user) {
       (user as any).role = (user as any).role === 'user' && (user as any).is_admin === 1 ? 'super_admin' : (user as any).role;
+      (user as any).looking_to_meet = (user as any).looking_to_meet === 1;
+      (user as any).wellness_reminders = (user as any).wellness_reminders === 1;
     }
     res.json(user);
   });
 
   app.put("/api/users/profile", requireAuth, async (req: any, res) => {
-    const { history, location, bio, hide_location, hide_history, avatar_url } = req.body;
-    if (avatar_url !== undefined) {
-      (await db.run("UPDATE users SET facility = ?, location = ?, bio = ?, hide_location = ?, hide_history = ?, avatar_url = ? WHERE id = ?", [history, location, bio, hide_location ? 1 : 0, hide_history ? 1 : 0, avatar_url, req.userId]));
-    } else {
-      (await db.run("UPDATE users SET facility = ?, location = ?, bio = ?, hide_location = ?, hide_history = ? WHERE id = ?", [history, location, bio, hide_location ? 1 : 0, hide_history ? 1 : 0, req.userId]));
+    const body = req.body || {};
+    const { history, location, bio, hide_location, hide_history, avatar_url, looking_to_meet, wellness_reminders, wellness_reminder_time, age } = body;
+    for (const f of ["history", "location", "bio", "avatar_url", ...PROFILE_TEXT_FIELDS]) {
+      const v = body[f];
+      if (v !== undefined && v !== null && (typeof v !== "string" || v.length > PROFILE_TEXT_LIMIT)) {
+        return res.status(400).json({ error: `${f} must be text of at most ${PROFILE_TEXT_LIMIT} characters.` });
+      }
     }
+    if (age !== undefined && age !== null && age !== "" && !(Number.isInteger(Number(age)) && Number(age) >= 16 && Number(age) <= 120)) {
+      return res.status(400).json({ error: "Age must be a whole number from 16 to 120." });
+    }
+    if (wellness_reminder_time !== undefined && wellness_reminder_time !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(wellness_reminder_time))) {
+      return res.status(400).json({ error: "Reminder time must look like 09:00." });
+    }
+    // Read the row first so optional fields the request leaves out keep their values.
+    const existing = (await db.get("SELECT facility, location, bio, avatar_url, hide_location, hide_history, public_status, interests, looking_to_meet, wellness_reminders, wellness_reminder_time, age, gender, pronouns, looking_for, relationship_status, incarceration_details FROM users WHERE id = ?", [req.userId])) as any;
+    if (!existing) return res.status(404).json({ error: "Profile not found" });
+    const keep = (v: any, old: any) => (v !== undefined ? v : old);
+    const flag = (v: any, old: any) => (v !== undefined ? (v ? 1 : 0) : (old ?? 0));
+    const text: Record<string, any> = {};
+    for (const f of PROFILE_TEXT_FIELDS) text[f] = keep(body[f], existing[f]);
+    const finalAge = age === undefined ? existing.age : (age === null || age === "" ? null : Number(age));
+    (await db.run(
+      "UPDATE users SET facility = ?, location = ?, bio = ?, hide_location = ?, hide_history = ?, avatar_url = ?, public_status = ?, interests = ?, looking_to_meet = ?, wellness_reminders = ?, wellness_reminder_time = ?, age = ?, gender = ?, pronouns = ?, looking_for = ?, relationship_status = ?, incarceration_details = ? WHERE id = ?",
+      [keep(history, existing.facility), keep(location, existing.location), keep(bio, existing.bio), flag(hide_location, existing.hide_location), flag(hide_history, existing.hide_history),
+       keep(avatar_url, existing.avatar_url), text.public_status, text.interests, flag(looking_to_meet, existing.looking_to_meet), flag(wellness_reminders, existing.wellness_reminders),
+       keep(wellness_reminder_time, existing.wellness_reminder_time), finalAge, text.gender, text.pronouns, text.looking_for, text.relationship_status, text.incarceration_details, req.userId],
+    ));
     res.json({ success: true });
   });
 
@@ -511,7 +567,8 @@ async function startServer() {
 
   // Documents Routes
   app.get("/api/documents", requireAuth, async (req: any, res) => {
-    const docs = (await db.all("SELECT id, title, category, file_name, file_type, created_at FROM documents WHERE user_id = ? ORDER BY created_at DESC", [req.userId]));
+    // file_size is the stored size, or (for older rows kept in the database) the length of file_data.
+    const docs = (await db.all("SELECT id, title, category, file_name, file_type, created_at, COALESCE(file_size, LENGTH(file_data)) as file_size FROM documents WHERE user_id = ? ORDER BY created_at DESC", [req.userId]));
     res.json(docs);
   });
 
@@ -526,9 +583,9 @@ async function startServer() {
       const { header, bytes } = splitDataUrl(String(file_data));
       const key = `documents/${req.userId}/${id}`;
       await storage.put(key, bytes, file_type);
-      (await db.run("INSERT INTO documents (id, user_id, title, category, file_name, file_type, file_data, storage_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [id, req.userId, title, category, file_name, file_type, header, key]));
+      (await db.run("INSERT INTO documents (id, user_id, title, category, file_name, file_type, file_data, storage_key, file_size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [id, req.userId, title, category, file_name, file_type, header, key, String(file_data).length]));
     } else {
-      (await db.run("INSERT INTO documents (id, user_id, title, category, file_name, file_type, file_data) VALUES (?, ?, ?, ?, ?, ?, ?)", [id, req.userId, title, category, file_name, file_type, file_data]));
+      (await db.run("INSERT INTO documents (id, user_id, title, category, file_name, file_type, file_data, file_size) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [id, req.userId, title, category, file_name, file_type, file_data, String(file_data).length]));
     }
     res.json({ success: true, id });
   });
@@ -542,6 +599,19 @@ async function startServer() {
   app.delete("/api/documents/:id", requireAuth, async (req: any, res) => {
     await removeStoredFiles("id = ? AND user_id = ?", [req.params.id, req.userId]);
     (await db.run("DELETE FROM documents WHERE id = ? AND user_id = ?", [req.params.id, req.userId]));
+    res.json({ success: true });
+  });
+
+  // Rename or re-file a document (only the owner's own).
+  app.put("/api/documents/:id", requireAuth, async (req: any, res) => {
+    const { title, category } = req.body || {};
+    for (const [name, v] of [["title", title], ["category", category]] as const) {
+      if (v !== undefined && v !== null && (typeof v !== "string" || !v.trim() || v.length > 200)) {
+        return res.status(400).json({ error: `${name} must be 1 to 200 characters.` });
+      }
+    }
+    const r = await db.run("UPDATE documents SET title = COALESCE(?, title), category = COALESCE(?, category) WHERE id = ? AND user_id = ?", [title ?? null, category ?? null, req.params.id, req.userId]);
+    if (r.changes === 0) return res.status(404).json({ error: "Document not found" });
     res.json({ success: true });
   });
 
@@ -594,74 +664,539 @@ async function startServer() {
     res.json(mentors);
   });
 
-  app.get("/api/mentorships", requireAuth, async (req: any, res) => {
-    const mentorships = (await db.all(`
-      SELECT m.*, 
-             u1.username as mentor_name, 
-             u2.username as mentee_name
+  // The six-step shared milestone track every new mentorship starts with.
+  const defaultMentorshipMilestones = (completedCount = 0) => [
+    { id: "ms-1", title: "Initial Orientation & 90-Day Re-Entry Roadmap", category: "reentry", due_week: 1 },
+    { id: "ms-2", title: "Parole Check-In & RMOMS Compliance Schedule Review", category: "legal", due_week: 2 },
+    { id: "ms-3", title: "Fair-Chance Resume & Conviction Disclosure Prep", category: "career", due_week: 4 },
+    { id: "ms-4", title: "Mock Interview or Vocational Trade Assessment", category: "career", due_week: 6 },
+    { id: "ms-5", title: "Independent Housing, Banking & Credit Checkpoint", category: "reentry", due_week: 8 },
+    { id: "ms-6", title: "90-Day Milestone Graduation & Peer Leadership Check", category: "wellness", due_week: 12 },
+  ].map((m, i) => ({ ...m, completed: i < completedCount, completed_at: i < completedCount ? new Date().toISOString() : null }));
+
+  const MENTORSHIP_SELECT = `
+      SELECT m.*,
+             u1.username as mentor_name,
+             CASE WHEN m.is_anonymous = 1 AND m.mentor_id = ? THEN 'Anonymous Mentee' ELSE u2.username END as mentee_name
       FROM mentorships m
       JOIN users u1 ON m.mentor_id = u1.id
-      JOIN users u2 ON m.mentee_id = u2.id
+      JOIN users u2 ON m.mentee_id = u2.id`;
+
+  app.get("/api/mentorships", requireAuth, async (req: any, res) => {
+    const rows = (await db.all(`${MENTORSHIP_SELECT}
       WHERE m.mentor_id = ? OR m.mentee_id = ?
       ORDER BY m.updated_at DESC
-    `, [req.userId, req.userId]));
+    `, [req.userId, req.userId, req.userId])) as any[];
+    const mentorships = [];
+    for (const row of rows) {
+      let milestones: any[] | null = null;
+      if (row.milestones_json) {
+        try { milestones = JSON.parse(row.milestones_json); } catch { milestones = null; }
+      }
+      if (!Array.isArray(milestones)) {
+        // Mentorships from before the milestone track get the default one.
+        milestones = defaultMentorshipMilestones(row.status === 'completed' ? 6 : 0);
+        await db.run("UPDATE mentorships SET milestones_json = ? WHERE id = ?", [JSON.stringify(milestones), row.id]);
+      }
+      const { milestones_json, ...rest } = row;
+      // An anonymous mentee's id stays hidden from the mentor.
+      if (row.is_anonymous === 1 && row.mentor_id === req.userId) rest.mentee_id = null;
+      mentorships.push({ ...rest, milestones });
+    }
     res.json(mentorships);
   });
 
   app.post("/api/mentorships/request", requireAuth, async (req: any, res) => {
-    const { mentorId, message } = req.body;
-    
+    const { mentorId, message, isAnonymous } = req.body || {};
+    if (typeof mentorId !== "string" || !mentorId) return res.status(400).json({ error: "mentorId is required" });
+    if (mentorId === req.userId) return res.status(400).json({ error: "You cannot mentor yourself" });
+    if (message !== undefined && message !== null && (typeof message !== "string" || message.length > 4000)) {
+      return res.status(400).json({ error: "Message is too long" });
+    }
+    const mentor = (await db.get("SELECT id FROM users WHERE id = ? AND (is_suspended = 0 OR is_suspended IS NULL)", [mentorId])) as any;
+    if (!mentor) return res.status(404).json({ error: "Member not found" });
+    const isAnonVal = isAnonymous ? 1 : 0;
+
     // Check if already requested
     const existing = (await db.get("SELECT id FROM mentorships WHERE mentor_id = ? AND mentee_id = ? AND status IN ('pending', 'active')", [mentorId, req.userId]));
     if (existing) {
       return res.status(400).json({ error: "Mentorship already requested or active" });
     }
 
+    // A request always waits for the mentor to accept it (the older app let the
+    // mentee switch it straight to active, without the mentor's say).
     const id = crypto.randomUUID();
-    (await db.run("INSERT INTO mentorships (id, mentor_id, mentee_id, status) VALUES (?, ?, ?, 'pending')", [id, mentorId, req.userId]));
-    
+    (await db.run("INSERT INTO mentorships (id, mentor_id, mentee_id, status, is_anonymous, milestones_json) VALUES (?, ?, ?, 'pending', ?, ?)", [id, mentorId, req.userId, isAnonVal, JSON.stringify(defaultMentorshipMilestones(0))]));
+
     const mentee = (await db.get("SELECT username FROM users WHERE id = ?", [req.userId])) as any;
     const notifId = crypto.randomUUID();
-    (await db.run("INSERT INTO notifications (id, user_id, type, content, link) VALUES (?, ?, ?, ?, ?)", [notifId, mentorId, 'mentorship_request', `${mentee.username} has requested you as a mentor.`, 'mentorship']));
+    const notifContent = isAnonVal ? "An anonymous member has requested you as a mentor." : `${mentee.username} has requested you as a mentor.`;
+    (await db.run("INSERT INTO notifications (id, user_id, type, content, link) VALUES (?, ?, ?, ?, ?)", [notifId, mentorId, 'mentorship_request', notifContent, 'mentorship']));
 
     if (message && message.trim()) {
       const kiteId = crypto.randomUUID();
-      (await db.run("INSERT INTO kites (id, sender_id, receiver_id, content) VALUES (?, ?, ?, ?)", [kiteId, req.userId, mentorId, message.trim()]));
-      
+      (await db.run("INSERT INTO kites (id, sender_id, receiver_id, content, is_anonymous) VALUES (?, ?, ?, ?, ?)", [kiteId, req.userId, mentorId, message.trim(), isAnonVal]));
+
       const kiteNotifId = crypto.randomUUID();
-      (await db.run("INSERT INTO notifications (id, user_id, type, content, link) VALUES (?, ?, ?, ?, ?)", [kiteNotifId, mentorId, 'kite', `New kite from ${mentee.username}`, 'kites']));
+      const kiteNotifContent = isAnonVal ? "New anonymous guidance kite received." : `New kite from ${mentee.username}`;
+      (await db.run("INSERT INTO notifications (id, user_id, type, content, link) VALUES (?, ?, ?, ?, ?)", [kiteNotifId, mentorId, 'kite', kiteNotifContent, 'kites']));
     }
 
-    res.json({ success: true });
+    res.json({ success: true, id });
+  });
+
+  // Saves the shared milestone checklist; either side of the mentorship may tick items.
+  app.put("/api/mentorships/:id/milestones", requireAuth, async (req: any, res) => {
+    const { milestones, toggledMilestoneTitle } = req.body || {};
+    const mentorship = (await db.get("SELECT * FROM mentorships WHERE id = ?", [req.params.id])) as any;
+    if (!mentorship) return res.status(404).json({ error: "Mentorship not found" });
+    if (mentorship.mentor_id !== req.userId && mentorship.mentee_id !== req.userId) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    if (!Array.isArray(milestones) || milestones.length > 50) {
+      return res.status(400).json({ error: "milestones must be a list of at most 50 items" });
+    }
+    const clean = [];
+    for (const m of milestones) {
+      if (!m || typeof m !== "object" || typeof m.title !== "string" || !m.title.trim() || m.title.length > 200) {
+        return res.status(400).json({ error: "Each milestone needs a title of at most 200 characters" });
+      }
+      clean.push({
+        id: typeof m.id === "string" ? m.id.slice(0, 64) : crypto.randomUUID(),
+        title: m.title.trim(),
+        category: typeof m.category === "string" ? m.category.slice(0, 40) : "reentry",
+        completed: !!m.completed,
+        completed_by: typeof m.completed_by === "string" ? m.completed_by.slice(0, 80) : undefined,
+        completed_at: typeof m.completed_at === "string" ? m.completed_at.slice(0, 40) : null,
+        due_week: Number.isInteger(m.due_week) ? m.due_week : undefined,
+      });
+    }
+
+    (await db.run("UPDATE mentorships SET milestones_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [JSON.stringify(clean), req.params.id]));
+
+    if (typeof toggledMilestoneTitle === "string" && toggledMilestoneTitle.trim()) {
+      const otherUserId = req.userId === mentorship.mentor_id ? mentorship.mentee_id : mentorship.mentor_id;
+      const actor = (await db.get("SELECT username FROM users WHERE id = ?", [req.userId])) as any;
+      const actorName = (mentorship.is_anonymous === 1 && req.userId === mentorship.mentee_id)
+        ? "Your anonymous mentee"
+        : (actor?.username || "Your mentorship partner");
+      (await db.run("INSERT INTO notifications (id, user_id, type, content, link) VALUES (?, ?, ?, ?, ?)", [crypto.randomUUID(), otherUserId, "mentorship_milestone", `${actorName} updated shared milestone: "${toggledMilestoneTitle.trim().slice(0, 200)}"`, "mentorship"]));
+    }
+
+    res.json({ success: true, milestones: clean });
   });
 
   app.put("/api/mentorships/:id/status", requireAuth, async (req: any, res) => {
-    const { status } = req.body; // active, completed, declined
+    const { status } = req.body || {}; // active, completed, declined
+    if (!['active', 'completed', 'declined'].includes(status)) return res.status(400).json({ error: "Invalid status" });
     const mentorship = (await db.get("SELECT * FROM mentorships WHERE id = ?", [req.params.id])) as any;
-    
+
     if (!mentorship) return res.status(404).json({ error: "Not found" });
-    
+    if (mentorship.mentor_id !== req.userId && mentorship.mentee_id !== req.userId) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+
     // Only mentor can accept/decline. Both can complete.
     if (status === 'active' || status === 'declined') {
       if (mentorship.mentor_id !== req.userId) return res.status(403).json({ error: "Unauthorized" });
     }
 
     (await db.run("UPDATE mentorships SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [status, req.params.id]));
-    
+
     // Notify the other party
     const otherUserId = req.userId === mentorship.mentor_id ? mentorship.mentee_id : mentorship.mentor_id;
     const actor = (await db.get("SELECT username FROM users WHERE id = ?", [req.userId])) as any;
     const notifId = crypto.randomUUID();
-    
+
     let actionText = '';
     if (status === 'active') actionText = 'accepted your mentorship request';
     else if (status === 'declined') actionText = 'declined your mentorship request';
     else if (status === 'completed') actionText = 'marked your mentorship as completed';
 
-    (await db.run("INSERT INTO notifications (id, user_id, type, content, link) VALUES (?, ?, ?, ?, ?)", [notifId, otherUserId, 'mentorship_update', `${actor.username} ${actionText}.`, 'mentorship']));
+    const actorName = (mentorship.is_anonymous === 1 && req.userId === mentorship.mentee_id) ? "Your anonymous mentee" : actor.username;
+    (await db.run("INSERT INTO notifications (id, user_id, type, content, link) VALUES (?, ?, ?, ?, ?)", [notifId, otherUserId, 'mentorship_update', `${actorName} ${actionText}.`, 'mentorship']));
 
     res.json({ success: true });
   });
+
+  // --- Mentorship matching questionnaire, matches and reviews ---
+  const parseList = (value: any): string[] => {
+    if (!value) return [];
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return String(value).split(',').map((s) => s.trim()).filter(Boolean);
+    }
+  };
+  const cleanList = (value: any, max = 20) =>
+    Array.isArray(value) ? value.filter((v) => typeof v === "string" && v.trim()).map((v: string) => v.trim().slice(0, 120)).slice(0, max) : [];
+  const SURVEY_CHOICES: Record<string, string[] | null> = {
+    role_preference: ['mentor', 'mentee', 'both', 'peer'],
+    cadence: null, communication_style: null, experience_level: null, availability_status: null,
+  };
+
+  app.get("/api/mentorship/survey", requireAuth, async (req: any, res) => {
+    const row = (await db.get("SELECT * FROM mentorship_surveys WHERE user_id = ?", [req.userId])) as any;
+    if (!row) return res.json({ survey: null });
+    res.json({
+      survey: {
+        id: row.id,
+        user_id: row.user_id,
+        role_preference: row.role_preference,
+        interests: parseList(row.interests),
+        life_goals: parseList(row.life_goals),
+        cadence: row.cadence || 'weekly',
+        communication_style: row.communication_style || 'all',
+        experience_level: row.experience_level || 'early_reentry',
+        personal_statement: row.personal_statement || '',
+        availability_status: row.availability_status || 'actively_seeking',
+        updated_at: row.updated_at
+      }
+    });
+  });
+
+  app.put("/api/mentorship/survey", requireAuth, async (req: any, res) => {
+    const body = req.body || {};
+    const values: Record<string, string> = {
+      role_preference: body.role_preference ?? 'both',
+      cadence: body.cadence ?? 'weekly',
+      communication_style: body.communication_style ?? 'all',
+      experience_level: body.experience_level ?? 'early_reentry',
+      availability_status: body.availability_status ?? 'actively_seeking',
+    };
+    for (const [key, allowed] of Object.entries(SURVEY_CHOICES)) {
+      const v = values[key];
+      if (typeof v !== "string" || v.length > 60 || (allowed && !allowed.includes(v))) {
+        return res.status(400).json({ error: `Invalid ${key}` });
+      }
+    }
+    const personal_statement = body.personal_statement ?? '';
+    if (typeof personal_statement !== "string" || personal_statement.length > 2000) {
+      return res.status(400).json({ error: "Personal statement must be at most 2000 characters" });
+    }
+    const interests = cleanList(body.interests);
+    const life_goals = cleanList(body.life_goals);
+
+    const existing = (await db.get("SELECT id FROM mentorship_surveys WHERE user_id = ?", [req.userId])) as any;
+    const id = existing ? existing.id : crypto.randomUUID();
+    await db.run(`
+      INSERT INTO mentorship_surveys (id, user_id, role_preference, interests, life_goals, cadence, communication_style, experience_level, personal_statement, availability_status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (user_id) DO UPDATE SET
+        role_preference = EXCLUDED.role_preference, interests = EXCLUDED.interests, life_goals = EXCLUDED.life_goals,
+        cadence = EXCLUDED.cadence, communication_style = EXCLUDED.communication_style, experience_level = EXCLUDED.experience_level,
+        personal_statement = EXCLUDED.personal_statement, availability_status = EXCLUDED.availability_status, updated_at = now()
+    `, [id, req.userId, values.role_preference, JSON.stringify(interests), JSON.stringify(life_goals), values.cadence, values.communication_style, values.experience_level, personal_statement, values.availability_status]);
+
+    // Offering to mentor lists the member as a mentor; their interests fill in their profile.
+    const isMentorVal = (values.role_preference === 'mentor' || values.role_preference === 'both') ? 1 : 0;
+    if (interests.length > 0) {
+      await db.run("UPDATE users SET is_mentor = ?, interests = ? WHERE id = ?", [isMentorVal, interests.join(', '), req.userId]);
+    } else {
+      await db.run("UPDATE users SET is_mentor = ? WHERE id = ?", [isMentorVal, req.userId]);
+    }
+
+    res.json({ success: true, survey: { id, user_id: req.userId, ...values, interests, life_goals, personal_statement } });
+  });
+
+  app.get("/api/mentorship/matches", requireAuth, async (req: any, res) => {
+    const currentUser = (await db.get("SELECT facility, location, interests FROM users WHERE id = ?", [req.userId])) as any;
+    const mySurvey = (await db.get("SELECT * FROM mentorship_surveys WHERE user_id = ?", [req.userId])) as any;
+    const userRolePref = mySurvey?.role_preference || 'both';
+    let userInterests = parseList(mySurvey?.interests);
+    const userLifeGoals = parseList(mySurvey?.life_goals);
+    if (userInterests.length === 0 && currentUser?.interests) userInterests = parseList(currentUser.interests);
+
+    const candidates = (await db.all(`
+      SELECT u.id, u.username as name, u.facility, u.location, u.hide_history, u.hide_location, u.bio,
+             u.is_mentor, u.avatar_url, u.public_status, u.interests as user_interests, u.looking_to_meet,
+             s.role_preference as survey_role, s.interests as survey_interests,
+             s.life_goals as survey_life_goals, s.cadence, s.communication_style,
+             s.experience_level, s.personal_statement, s.availability_status
+      FROM users u
+      LEFT JOIN mentorship_surveys s ON u.id = s.user_id
+      WHERE u.id != ? AND (u.is_suspended = 0 OR u.is_suspended IS NULL)
+    `, [req.userId])) as any[];
+
+    const normalize = (str: string) => (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const overlap = (mine: string[], theirs: string[]) => {
+      const shared: string[] = [];
+      for (const m of mine) {
+        const mNorm = normalize(m);
+        if (!mNorm) continue;
+        if (theirs.some((t) => { const tNorm = normalize(t); return tNorm && (tNorm.includes(mNorm) || mNorm.includes(tNorm)); }) && !shared.includes(m)) shared.push(m);
+      }
+      return shared;
+    };
+    const KNOWN_FACILITIES = ['quentin', 'rikers', 'sing sing', 'attica', 'chino', 'folsom', 'bastrop', 'alcatraz', 'penitentiary', 'correctional'];
+
+    const matches = candidates.map((c) => {
+      // Members who hide their facility or location are matched without it.
+      const history = c.hide_history ? "Hidden" : c.facility;
+      const location = c.hide_location ? "Hidden" : c.location;
+      let candInterests = parseList(c.survey_interests);
+      const candGoals = parseList(c.survey_life_goals);
+      if (candInterests.length === 0 && c.user_interests) candInterests = parseList(c.user_interests);
+
+      let matchRole: 'mentor' | 'mentee' | 'peer' = 'mentee';
+      if (c.survey_role === 'mentor') matchRole = 'mentor';
+      else if (c.survey_role === 'mentee') matchRole = 'mentee';
+      else if (c.is_mentor === 1) matchRole = 'mentor';
+
+      const sharedInterests = overlap(userInterests, candInterests);
+      if (sharedInterests.length === 0 && c.bio) {
+        const bioLower = c.bio.toLowerCase();
+        for (const i of userInterests) if (bioLower.includes(i.toLowerCase()) && !sharedInterests.includes(i)) sharedInterests.push(i);
+      }
+      const sharedLifeGoals = overlap(userLifeGoals, candGoals);
+
+      const myHist = (currentUser?.facility || '').toLowerCase();
+      const candHist = (history || '').toLowerCase();
+      let facilityMatch = false;
+      let matchedFacilityName = '';
+      if (myHist && candHist && candHist !== 'hidden') {
+        const f = KNOWN_FACILITIES.find((name) => myHist.includes(name) && candHist.includes(name));
+        if (f) { facilityMatch = true; matchedFacilityName = f.charAt(0).toUpperCase() + f.slice(1); }
+      }
+
+      const myLoc = (currentUser?.location || '').toLowerCase();
+      const candLoc = (location || '').toLowerCase();
+      let locationMatch = false;
+      if (myLoc && candLoc && candLoc !== 'hidden') {
+        const candParts = candLoc.split(',').map((p: string) => p.trim());
+        locationMatch = myLoc.split(',').map((p: string) => p.trim()).some((p: string) => p.length > 2 && candParts.includes(p));
+      }
+
+      let score = 42; // baseline community connection
+      score += Math.min(sharedInterests.length * 14, 30);
+      score += Math.min(sharedLifeGoals.length * 16, 32);
+      if (facilityMatch) score += 12;
+      if (locationMatch) score += 8;
+      if (userRolePref === 'mentee' && matchRole === 'mentor') score += 10;
+      else if (userRolePref === 'mentor' && matchRole === 'mentee') score += 10;
+      else if (userRolePref === 'both') score += 6;
+      if (c.looking_to_meet) score += 4;
+      score = Math.min(Math.max(score, 45), 98);
+
+      const matchReasons: string[] = [];
+      if (sharedLifeGoals.length > 0) matchReasons.push(`Shared life goal: "${sharedLifeGoals[0]}"`);
+      if (sharedInterests.length > 0) matchReasons.push(`Common interests: ${sharedInterests.slice(0, 3).join(', ')}`);
+      if (facilityMatch) matchReasons.push(`Shared facility experience at ${matchedFacilityName}`);
+      if (locationMatch) matchReasons.push(`Local peer alignment in ${location}`);
+      if (c.cadence && mySurvey?.cadence && c.cadence === mySurvey.cadence) matchReasons.push(`Compatible check-in pace (${c.cadence})`);
+      if (matchReasons.length === 0) matchReasons.push('Alumni network support & transitional peer guidance');
+
+      return {
+        user: {
+          id: c.id, name: c.name, history, location, bio: c.bio, is_mentor: c.is_mentor, avatar_url: c.avatar_url,
+          public_status: c.public_status, interests: c.user_interests, looking_to_meet: !!c.looking_to_meet
+        },
+        survey: c.survey_role ? {
+          role_preference: c.survey_role, interests: candInterests, life_goals: candGoals, cadence: c.cadence,
+          communication_style: c.communication_style, experience_level: c.experience_level,
+          personal_statement: c.personal_statement, availability_status: c.availability_status
+        } : null,
+        matchScore: score,
+        matchRole,
+        sharedInterests,
+        sharedLifeGoals,
+        matchReasons,
+        facilityMatch,
+        locationMatch
+      };
+    });
+    matches.sort((a, b) => b.matchScore - a.matchScore);
+    res.json(matches);
+  });
+
+  /** Ratings summary for one mentor; anonymous reviewers stay anonymous to everyone but themselves. */
+  async function mentorReviewSummary(mentorId: string, currentUserId: string) {
+    const rows = (await db.all("SELECT * FROM mentorship_reviews WHERE mentor_id = ? ORDER BY updated_at DESC", [mentorId])) as any[];
+    const mapped = rows.map((r) => {
+      const isAnon = r.is_anonymous === 1;
+      const mine = r.reviewer_id === currentUserId;
+      return {
+        id: r.id,
+        mentor_id: r.mentor_id,
+        reviewer_id: isAnon && !mine ? null : r.reviewer_id,
+        reviewer_name: isAnon && !mine ? "Anonymous Mentee" : r.reviewer_name,
+        rating: Number(r.rating),
+        communication_rating: Number(r.communication_rating || 5),
+        reentry_helpfulness: Number(r.reentry_helpfulness || 5),
+        would_recommend: r.would_recommend === 1,
+        highlights: parseList(r.highlights),
+        review_text: r.review_text,
+        is_anonymous: isAnon,
+        is_mine: mine,
+        updated_at: r.updated_at
+      };
+    });
+    const avg = (vals: number[]) => (vals.length > 0 ? Math.round((vals.reduce((x, y) => x + y, 0) / vals.length) * 10) / 10 : 0);
+    const total = mapped.length;
+    return {
+      mentor_id: mentorId,
+      average_rating: avg(mapped.map((r) => r.rating)),
+      total_reviews: total,
+      recommend_percent: total > 0 ? Math.round((mapped.filter((r) => r.would_recommend).length / total) * 100) : 0,
+      avg_communication: avg(mapped.map((r) => r.communication_rating)),
+      avg_reentry_helpfulness: avg(mapped.map((r) => r.reentry_helpfulness)),
+      user_review: mapped.find((r) => r.is_mine) || null,
+      reviews: mapped
+    };
+  }
+
+  app.get("/api/mentorship/reviews", requireAuth, async (req: any, res) => {
+    const mentors = (await db.all("SELECT DISTINCT mentor_id FROM mentorship_reviews")) as any[];
+    const map: Record<string, any> = {};
+    for (const row of mentors) map[row.mentor_id] = await mentorReviewSummary(row.mentor_id, req.userId);
+    res.json(map);
+  });
+
+  app.post("/api/mentorship/reviews", requireAuth, async (req: any, res) => {
+    const body = req.body || {};
+    const mentorId = String(body.mentor_id || "").trim();
+    const rating = Number(body.rating);
+    const clamp = (v: any) => Math.min(5, Math.max(1, Math.round(Number(v || rating)) || rating));
+    const reviewText = String(body.review_text || "").trim().slice(0, 1000);
+    const highlights = cleanList(body.highlights, 6);
+    const isAnonymous = body.is_anonymous ? 1 : 0;
+    const wouldRecommend = body.would_recommend === false ? 0 : 1;
+
+    if (!mentorId) return res.status(400).json({ error: "Mentor ID is required." });
+    if (mentorId === req.userId) return res.status(400).json({ error: "You cannot review yourself." });
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ error: "Rating must be between 1 and 5 stars." });
+    if (!reviewText) return res.status(400).json({ error: "Please share a short review note." });
+    const mentor = await db.get("SELECT id FROM users WHERE id = ?", [mentorId]);
+    if (!mentor) return res.status(404).json({ error: "Mentor not found." });
+    // Only someone who has had (or has) a mentorship with this mentor may review them.
+    const worked = await db.get("SELECT 1 FROM mentorships WHERE mentor_id = ? AND mentee_id = ? AND status IN ('active', 'completed')", [mentorId, req.userId]);
+    if (!worked) return res.status(403).json({ error: "You can review a mentor once they have accepted your mentorship." });
+
+    const reviewer = (await db.get("SELECT username FROM users WHERE id = ?", [req.userId])) as any;
+    const reviewerName = reviewer?.username || "Community Member";
+    const existing = (await db.get("SELECT id FROM mentorship_reviews WHERE mentor_id = ? AND reviewer_id = ?", [mentorId, req.userId])) as any;
+    if (existing) {
+      await db.run(`
+        UPDATE mentorship_reviews
+        SET rating = ?, communication_rating = ?, reentry_helpfulness = ?, would_recommend = ?,
+            highlights = ?, review_text = ?, is_anonymous = ?, reviewer_name = ?, updated_at = now()
+        WHERE id = ?
+      `, [rating, clamp(body.communication_rating), clamp(body.reentry_helpfulness), wouldRecommend, JSON.stringify(highlights), reviewText, isAnonymous, reviewerName, existing.id]);
+    } else {
+      await db.run(`
+        INSERT INTO mentorship_reviews
+        (id, mentor_id, reviewer_id, reviewer_name, rating, communication_rating, reentry_helpfulness, would_recommend, highlights, review_text, is_anonymous)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `, [crypto.randomUUID(), mentorId, req.userId, reviewerName, rating, clamp(body.communication_rating), clamp(body.reentry_helpfulness), wouldRecommend, JSON.stringify(highlights), reviewText, isAnonymous]);
+      const displayReviewer = isAnonymous ? "An anonymous mentee" : reviewerName;
+      await db.run("INSERT INTO notifications (id, user_id, type, content, link) VALUES (?, ?, 'mentorship_review', ?, 'mentorship')", [crypto.randomUUID(), mentorId, `${displayReviewer} left you a ${rating}-star mentorship review.`]);
+    }
+    res.json({ success: true, summary: await mentorReviewSummary(mentorId, req.userId) });
+  });
+
+  app.delete("/api/mentorship/reviews/:reviewId", requireAuth, async (req: any, res) => {
+    const review = (await db.get("SELECT id, mentor_id, reviewer_id FROM mentorship_reviews WHERE id = ?", [req.params.reviewId])) as any;
+    if (!review) return res.status(404).json({ error: "Review not found" });
+    if (review.reviewer_id !== req.userId) return res.status(403).json({ error: "You can only delete your own review" });
+    await db.run("DELETE FROM mentorship_reviews WHERE id = ? AND reviewer_id = ?", [review.id, req.userId]);
+    res.json({ success: true, mentor_id: review.mentor_id, summary: await mentorReviewSummary(review.mentor_id, req.userId) });
+  });
+
+  // --- Peer-to-peer video calls. WebRTC signals travel through /api/video-signals, read by polling. ---
+  const CALL_STATUSES = ['connected', 'completed', 'declined', 'missed'];
+  const SIGNAL_TYPES = ['offer', 'answer', 'ice-candidate', 'hangup'];
+
+  app.post("/api/video-calls", requireAuth, async (req: any, res) => {
+    const { receiverId } = req.body || {};
+    if (typeof receiverId !== "string" || !receiverId) return res.status(400).json({ error: "Missing receiverId" });
+    if (receiverId === req.userId) return res.status(400).json({ error: "You cannot call yourself" });
+    const receiver = await db.get("SELECT id FROM users WHERE id = ? AND (is_suspended = 0 OR is_suspended IS NULL)", [receiverId]);
+    if (!receiver) return res.status(404).json({ error: "Member not found" });
+
+    // Any call this member was still on ends when they start a new one.
+    await db.run("UPDATE video_calls SET status = 'completed', updated_at = now() WHERE (caller_id = ? OR receiver_id = ?) AND status IN ('ringing', 'connected')", [req.userId, req.userId]);
+    const id = crypto.randomUUID();
+    await db.run("INSERT INTO video_calls (id, caller_id, receiver_id, status) VALUES (?, ?, ?, 'ringing')", [id, req.userId, receiverId]);
+
+    const caller = (await db.get("SELECT username FROM users WHERE id = ?", [req.userId])) as any;
+    await db.run("INSERT INTO notifications (id, user_id, type, content, link) VALUES (?, ?, 'video_call', ?, 'mentorship')", [crypto.randomUUID(), receiverId, `${caller?.username || 'A member'} is inviting you to a live peer-to-peer video call.`]);
+    res.json({ success: true, callId: id });
+  });
+
+  // The call ringing for this member, or else the call they are on.
+  app.get("/api/video-calls/active", requireAuth, async (req: any, res) => {
+    const ringing = await db.get(`
+      SELECT vc.*, u.username as caller_name
+      FROM video_calls vc JOIN users u ON vc.caller_id = u.id
+      WHERE vc.receiver_id = ? AND vc.status = 'ringing'
+      ORDER BY vc.created_at DESC LIMIT 1
+    `, [req.userId]);
+    if (ringing) return res.json({ call: ringing });
+    const connected = await db.get(`
+      SELECT vc.*, u1.username as caller_name, u2.username as receiver_name
+      FROM video_calls vc JOIN users u1 ON vc.caller_id = u1.id JOIN users u2 ON vc.receiver_id = u2.id
+      WHERE (vc.caller_id = ? OR vc.receiver_id = ?) AND vc.status = 'connected'
+      ORDER BY vc.created_at DESC LIMIT 1
+    `, [req.userId, req.userId]);
+    res.json({ call: connected || null });
+  });
+
+  app.put("/api/video-calls/:id/status", requireAuth, async (req: any, res) => {
+    const { status } = req.body || {};
+    if (!CALL_STATUSES.includes(status)) return res.status(400).json({ error: "Invalid status" });
+    const call = (await db.get("SELECT * FROM video_calls WHERE id = ?", [req.params.id])) as any;
+    if (!call) return res.status(404).json({ error: "Call not found" });
+    if (call.caller_id !== req.userId && call.receiver_id !== req.userId) return res.status(403).json({ error: "Unauthorized" });
+    // Only the member being called can pick up or turn the call down.
+    if ((status === 'connected' || status === 'declined') && call.receiver_id !== req.userId) {
+      return res.status(403).json({ error: "Only the member being called can answer or decline" });
+    }
+    await db.run("UPDATE video_calls SET status = ?, updated_at = now() WHERE id = ?", [status, req.params.id]);
+    if (status !== 'connected') await db.run("DELETE FROM video_signals WHERE call_id = ?", [req.params.id]);
+    res.json({ success: true });
+  });
+
+  app.get("/api/video-calls/:id", requireAuth, async (req: any, res) => {
+    const call = await db.get(`
+      SELECT vc.*, u1.username as caller_name, u2.username as receiver_name
+      FROM video_calls vc JOIN users u1 ON vc.caller_id = u1.id JOIN users u2 ON vc.receiver_id = u2.id
+      WHERE vc.id = ? AND (vc.caller_id = ? OR vc.receiver_id = ?)
+    `, [req.params.id, req.userId, req.userId]);
+    if (!call) return res.status(404).json({ error: "Call not found" });
+    res.json(call);
+  });
+
+  app.post("/api/video-signals", requireAuth, async (req: any, res) => {
+    const { callId, receiverId, type, payload } = req.body || {};
+    if (!callId || !receiverId || !type || !payload) return res.status(400).json({ error: "Missing required signal fields" });
+    if (!SIGNAL_TYPES.includes(type)) return res.status(400).json({ error: "Invalid signal type" });
+    const text = typeof payload === "string" ? payload : JSON.stringify(payload);
+    if (text.length > 20000) return res.status(400).json({ error: "Signal is too large" });
+    const call = (await db.get("SELECT caller_id, receiver_id, status FROM video_calls WHERE id = ?", [callId])) as any;
+    if (!call || (call.caller_id !== req.userId && call.receiver_id !== req.userId)) return res.status(404).json({ error: "Call not found" });
+    // Signals go only to the other member on the call, and only while it is live.
+    const other = call.caller_id === req.userId ? call.receiver_id : call.caller_id;
+    if (receiverId !== other) return res.status(403).json({ error: "Signals can only go to the other member on the call" });
+    if (!['ringing', 'connected'].includes(call.status)) return res.status(409).json({ error: "This call has ended" });
+    await db.run("INSERT INTO video_signals (id, call_id, sender_id, receiver_id, type, payload) VALUES (?, ?, ?, ?, ?, ?)", [crypto.randomUUID(), callId, req.userId, other, type, text]);
+    res.json({ success: true });
+  });
+
+  // Unread signals for this member on this call; reading them marks them read.
+  app.get("/api/video-signals/:callId", requireAuth, async (req: any, res) => {
+    const signals = await db.all("SELECT * FROM video_signals WHERE call_id = ? AND receiver_id = ? AND is_read = 0 ORDER BY created_at ASC", [req.params.callId, req.userId]);
+    if (signals.length > 0) {
+      await db.run(`UPDATE video_signals SET is_read = 1 WHERE id IN (${signals.map(() => "?").join(", ")})`, signals.map((s: any) => s.id));
+    }
+    res.json(signals);
+  });
+
+  /** Members who asked this mentor for an anonymous mentorship. */
+  async function anonymousMenteeIds(mentorId: string): Promise<Set<string>> {
+    const rows = (await db.all("SELECT mentee_id FROM mentorships WHERE mentor_id = ? AND is_anonymous = 1", [mentorId])) as any[];
+    return new Set(rows.map((r) => r.mentee_id));
+  }
 
   app.get("/api/kites/conversations", requireAuth, async (req: any, res) => {
     // Latest kite per conversation partner (Postgres DISTINCT ON replaces
@@ -685,7 +1220,9 @@ async function startServer() {
       JOIN users u ON u.id = k.other_id
       ORDER BY k.timestamp DESC
     `, [req.userId, req.userId, req.userId, req.userId]));
-    res.json(conversations);
+    // A mentee who asked for an anonymous mentorship shows as "Anonymous Mentee" to that mentor.
+    const anon = await anonymousMenteeIds(req.userId);
+    res.json(conversations.map((c: any) => (anon.has(c.other_user_id) ? { ...c, other_user_name: "Anonymous Mentee" } : c)));
   });
 
   app.get("/api/kites/thread/:otherUserId", requireAuth, async (req: any, res) => {
@@ -697,7 +1234,8 @@ async function startServer() {
          OR (k.sender_id = ? AND k.receiver_id = ?)
       ORDER BY k.timestamp ASC
     `, [req.userId, req.params.otherUserId, req.params.otherUserId, req.userId]));
-    res.json(messages);
+    const anon = await anonymousMenteeIds(req.userId);
+    res.json(messages.map((m: any) => (anon.has(m.sender_id) ? { ...m, sender_name: "Anonymous Mentee" } : m)));
   });
 
   app.post("/api/kites/read/:otherUserId", requireAuth, async (req: any, res) => {
@@ -717,17 +1255,20 @@ async function startServer() {
       WHERE k.receiver_id = ?
       ORDER BY k.timestamp DESC
     `, [req.userId]));
-    res.json(kites);
+    const anon = await anonymousMenteeIds(req.userId);
+    res.json(kites.map((k: any) => (anon.has(k.sender_id) ? { ...k, from: "Anonymous Mentee" } : k)));
   });
 
   app.post("/api/kites", requireAuth, async (req: any, res) => {
     const { receiverId, content } = req.body;
+    // Kites from a mentee to the mentor they asked anonymously stay anonymous.
+    const isAnonymous = !!(await db.get("SELECT 1 FROM mentorships WHERE mentor_id = ? AND mentee_id = ? AND is_anonymous = 1", [receiverId, req.userId]));
     const id = crypto.randomUUID();
-    (await db.run("INSERT INTO kites (id, sender_id, receiver_id, content) VALUES (?, ?, ?, ?)", [id, req.userId, receiverId, content]));
+    (await db.run("INSERT INTO kites (id, sender_id, receiver_id, content, is_anonymous) VALUES (?, ?, ?, ?, ?)", [id, req.userId, receiverId, content, isAnonymous ? 1 : 0]));
     
     const sender = (await db.get("SELECT username FROM users WHERE id = ?", [req.userId])) as any;
     const notifId = crypto.randomUUID();
-    (await db.run("INSERT INTO notifications (id, user_id, type, content, link) VALUES (?, ?, ?, ?, ?)", [notifId, receiverId, 'kite', `New kite from ${sender.username}`, 'kites']));
+    (await db.run("INSERT INTO notifications (id, user_id, type, content, link) VALUES (?, ?, ?, ?, ?)", [notifId, receiverId, 'kite', isAnonymous ? "New anonymous guidance kite received." : `New kite from ${sender.username}`, 'kites']));
 
     res.json({ success: true });
   });
@@ -822,6 +1363,20 @@ async function startServer() {
   });
 
   app.get("/api/notifications", requireAuth, async (req: any, res) => {
+    // Members who turned on wellness reminders get one nudge at most every 12 hours,
+    // and only when they haven't written in their journal in the last day.
+    try {
+      const u = (await db.get("SELECT wellness_reminders FROM users WHERE id = ?", [req.userId])) as any;
+      if (u && u.wellness_reminders === 1) {
+        const recent = await db.get("SELECT id FROM notifications WHERE user_id = ? AND type = 'wellness_reminder' AND \"timestamp\" > now() - interval '12 hours'", [req.userId]);
+        const journaled = recent ? null : await db.get("SELECT id FROM wellness_journals WHERE user_id = ? AND created_at > now() - interval '1 day'", [req.userId]);
+        if (!recent && !journaled) {
+          await db.run("INSERT INTO notifications (id, user_id, type, content, link, is_read) VALUES (?, ?, 'wellness_reminder', ?, 'mental-health', 0)", [crypto.randomUUID(), req.userId, "Daily Reflection: Take a moment for yourself. Write a journal page or run a brief breathing exercise in your Wellness Room."]);
+        }
+      }
+    } catch (err) {
+      console.error("Error generating wellness reminder:", err);
+    }
     const notifications = (await db.all("SELECT * FROM notifications WHERE user_id = ? ORDER BY timestamp DESC LIMIT 50", [req.userId]));
     res.json(notifications);
   });
@@ -839,15 +1394,16 @@ async function startServer() {
   // Global Search Route
   app.get("/api/search", requireAuth, async (req: any, res) => {
     const q = req.query.q;
-    if (!q || typeof q !== 'string') return res.json({ users: [], jobs: [], housing: [], posts: [] });
+    if (!q || typeof q !== 'string') return res.json({ users: [], jobs: [], housing: [], posts: [], stories: [] });
     
     const likeQ = `%${q}%`;
     const users = (await db.all("SELECT id, username as name, bio, location FROM users WHERE username ILIKE ? OR bio ILIKE ? OR location ILIKE ? LIMIT 10", [likeQ, likeQ, likeQ]));
     const jobs = (await db.all("SELECT id, title, company, location FROM jobs WHERE title ILIKE ? OR company ILIKE ? OR description ILIKE ? LIMIT 10", [likeQ, likeQ, likeQ]));
     const housing = (await db.all("SELECT id, name, type, location FROM housing WHERE name ILIKE ? OR description ILIKE ? OR location ILIKE ? LIMIT 10", [likeQ, likeQ, likeQ]));
     const posts = (await db.all("SELECT id, title, content, category FROM threads WHERE title ILIKE ? OR content ILIKE ? LIMIT 10", [likeQ, likeQ]));
+    const stories = (await db.all("SELECT id, title, author_name, role, content, category, tags, time_served, years_free FROM testimonials WHERE title ILIKE ? OR content ILIKE ? OR author_name ILIKE ? OR tags ILIKE ? LIMIT 10", [likeQ, likeQ, likeQ, likeQ]));
     
-    res.json({ users, jobs, housing, posts });
+    res.json({ users, jobs, housing, posts, stories });
   });
 
   // Admin Routes
@@ -1044,6 +1600,171 @@ async function startServer() {
     res.json({ success: true });
   });
 
+  // --- Success stories (visible to every signed-in member) ---
+  const STORY_LIMITS: Record<string, number> = { author_name: 60, title: 200, role: 120, category: 40, advice: 2000, time_served: 60, years_free: 60, tags: 300 };
+  const isModerator = async (userId: string) => {
+    const u = (await db.get("SELECT role, is_admin FROM users WHERE id = ?", [userId])) as any;
+    return !!u && (u.is_admin === 1 || ['moderator', 'admin', 'super_admin'].includes(u.role));
+  };
+
+  app.get("/api/testimonials", requireAuth, async (req: any, res) => {
+    const stories = (await db.all(`
+      SELECT t.*, EXISTS (SELECT 1 FROM testimonial_likes l WHERE l.testimonial_id = t.id AND l.user_id = ?) AS liked_by_me
+      FROM testimonials t ORDER BY t.created_at DESC LIMIT 200
+    `, [req.userId])) as any[];
+    const comments = stories.length
+      ? ((await db.all(`SELECT * FROM testimonial_comments WHERE testimonial_id IN (${stories.map(() => "?").join(", ")}) ORDER BY created_at ASC`, stories.map((t) => t.id))) as any[])
+      : [];
+    res.json(stories.map((t) => ({ ...t, comments: comments.filter((c) => c.testimonial_id === t.id) })));
+  });
+
+  app.post("/api/testimonials", requireAuth, async (req: any, res) => {
+    const body = req.body || {};
+    const content = typeof body.content === "string" ? body.content.trim() : "";
+    if (!content) return res.status(400).json({ error: "Story narrative content is required" });
+    if (content.length > 10000) return res.status(400).json({ error: "Stories can be at most 10,000 characters" });
+    const fields: Record<string, string | null> = {};
+    for (const [key, max] of Object.entries(STORY_LIMITS)) {
+      const v = body[key];
+      if (v !== undefined && v !== null && typeof v !== "string") return res.status(400).json({ error: `${key} must be text` });
+      fields[key] = typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
+    }
+    const member = (await db.get("SELECT username, avatar_url FROM users WHERE id = ?", [req.userId])) as any;
+    const id = crypto.randomUUID();
+    await db.run(
+      "INSERT INTO testimonials (id, user_id, author_name, title, content, role, category, advice, time_served, years_free, tags, avatar_url, likes_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+      [id, req.userId, fields.author_name || member?.username || "Anonymous Member", fields.title || "My Journey Forward", content, fields.role || "Re-entry Alumnus",
+       fields.category || "general", fields.advice, fields.time_served, fields.years_free, fields.tags, member?.avatar_url || null],
+    );
+    res.json({ success: true, id });
+  });
+
+  // The author, or a moderator, can take a story down.
+  app.delete("/api/testimonials/:id", requireAuth, async (req: any, res) => {
+    const story = (await db.get("SELECT id, user_id FROM testimonials WHERE id = ?", [req.params.id])) as any;
+    if (!story) return res.status(404).json({ error: "Story not found" });
+    if (story.user_id !== req.userId && !(await isModerator(req.userId))) {
+      return res.status(403).json({ error: "Not authorized to delete this story" });
+    }
+    await db.run("DELETE FROM testimonials WHERE id = ?", [story.id]);
+    if (story.user_id !== req.userId) {
+      await db.run("INSERT INTO moderation_logs (id, moderator_id, action, target_type, target_id) VALUES (?, ?, ?, ?, ?)", [crypto.randomUUID(), req.userId, 'delete_content', 'testimonial', story.id]);
+    }
+    res.json({ success: true });
+  });
+
+  // One like per member: liking again leaves the count as it is.
+  app.post("/api/testimonials/:id/like", requireAuth, async (req: any, res) => {
+    const story = await db.get("SELECT id FROM testimonials WHERE id = ?", [req.params.id]);
+    if (!story) return res.status(404).json({ error: "Success story not found" });
+    const added = await db.run("INSERT INTO testimonial_likes (testimonial_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING", [req.params.id, req.userId]);
+    if (added.changes > 0) await db.run("UPDATE testimonials SET likes_count = COALESCE(likes_count, 0) + 1 WHERE id = ?", [req.params.id]);
+    const row = (await db.get("SELECT COALESCE(likes_count, 0) as likes_count FROM testimonials WHERE id = ?", [req.params.id])) as any;
+    res.json({ success: true, likes_count: row.likes_count, liked: true });
+  });
+
+  app.post("/api/testimonials/:id/comments", requireAuth, async (req: any, res) => {
+    const content = typeof req.body?.content === "string" ? req.body.content.trim() : "";
+    if (!content) return res.status(400).json({ error: "Comment content is required" });
+    if (content.length > 2000) return res.status(400).json({ error: "Comments can be at most 2,000 characters" });
+    const story = await db.get("SELECT id FROM testimonials WHERE id = ?", [req.params.id]);
+    if (!story) return res.status(404).json({ error: "Success story not found" });
+    // Comments carry the member's own name, so nobody can comment as someone else.
+    const member = (await db.get("SELECT username, avatar_url FROM users WHERE id = ?", [req.userId])) as any;
+    await db.run("INSERT INTO testimonial_comments (id, testimonial_id, user_id, author_name, content, avatar_url) VALUES (?, ?, ?, ?, ?, ?)", [crypto.randomUUID(), req.params.id, req.userId, member?.username || "Member", content, member?.avatar_url || null]);
+    const comments = await db.all("SELECT * FROM testimonial_comments WHERE testimonial_id = ? ORDER BY created_at ASC", [req.params.id]);
+    res.json({ success: true, comments });
+  });
+
+  // --- Wellness journal (private to each member) ---
+  app.get("/api/wellness/journals", requireAuth, async (req: any, res) => {
+    res.json(await db.all("SELECT * FROM wellness_journals WHERE user_id = ? ORDER BY created_at DESC", [req.userId]));
+  });
+
+  app.post("/api/wellness/journals", requireAuth, async (req: any, res) => {
+    const { title, content, prompt, stress_level } = req.body || {};
+    if (typeof content !== "string" || !content.trim()) return res.status(400).json({ error: "Journal entry is required" });
+    if (content.length > 20000) return res.status(400).json({ error: "Journal entries can be at most 20,000 characters" });
+    for (const [name, v, max] of [["title", title, 200], ["prompt", prompt, 1000]] as const) {
+      if (v !== undefined && v !== null && (typeof v !== "string" || v.length > max)) return res.status(400).json({ error: `${name} is too long` });
+    }
+    const stress = stress_level === undefined || stress_level === null ? 3 : Number(stress_level);
+    if (!Number.isInteger(stress) || stress < 1 || stress > 5) return res.status(400).json({ error: "Stress level must be 1 to 5" });
+    const id = crypto.randomUUID();
+    await db.run("INSERT INTO wellness_journals (id, user_id, title, content, prompt, stress_level) VALUES (?, ?, ?, ?, ?, ?)", [id, req.userId, title || "Daily Reflection", content, prompt || "", stress]);
+    res.json({ success: true, id });
+  });
+
+  // --- Resource bookmarks (private) and community ratings (shared) ---
+  const RESOURCE_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
+
+  async function resourceRatingSummaries(currentUserId: string, resourceId?: string) {
+    const rows = (await db.all(
+      `SELECT id, resource_id, user_id, user_name, rating, verified_reliable, review_note, updated_at FROM resource_ratings ${resourceId ? "WHERE resource_id = ?" : ""} ORDER BY updated_at DESC`,
+      resourceId ? [resourceId] : [],
+    )) as any[];
+    const map: Record<string, any> = {};
+    for (const r of rows) {
+      const m = (map[r.resource_id] ||= { resource_id: r.resource_id, sum: 0, average_rating: 0, total_ratings: 0, verified_count: 0, user_rating: null, user_verified: true, user_note: "", reviews: [] });
+      m.sum += Number(r.rating);
+      m.total_ratings += 1;
+      if (r.verified_reliable === 1) m.verified_count += 1;
+      if (r.user_id === currentUserId) {
+        m.user_rating = Number(r.rating);
+        m.user_verified = r.verified_reliable === 1;
+        m.user_note = r.review_note || "";
+      }
+      if (m.reviews.length < 8) {
+        m.reviews.push({ id: r.id, resource_id: r.resource_id, user_name: r.user_name, rating: Number(r.rating), verified_reliable: r.verified_reliable === 1, review_note: r.review_note || "", updated_at: r.updated_at, is_mine: r.user_id === currentUserId });
+      }
+    }
+    for (const m of Object.values(map)) {
+      m.average_rating = Math.round((m.sum / m.total_ratings) * 10) / 10;
+      delete m.sum;
+    }
+    return map;
+  }
+
+  app.get("/api/resources/ratings", requireAuth, async (req: any, res) => {
+    res.json(await resourceRatingSummaries(req.userId));
+  });
+
+  app.post("/api/resources/:resourceId/rate", requireAuth, async (req: any, res) => {
+    const resourceId = String(req.params.resourceId || "").trim();
+    const rating = Number(req.body?.rating);
+    if (!RESOURCE_ID.test(resourceId)) return res.status(400).json({ error: "Missing or invalid resource ID" });
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ error: "Rating must be an integer between 1 and 5" });
+    const verified = req.body?.verified_reliable === false ? 0 : 1;
+    const note = typeof req.body?.review_note === "string" ? req.body.review_note.trim().slice(0, 400) : "";
+    const member = (await db.get("SELECT username FROM users WHERE id = ?", [req.userId])) as any;
+    await db.run(`
+      INSERT INTO resource_ratings (id, resource_id, user_id, user_name, rating, verified_reliable, review_note) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (resource_id, user_id) DO UPDATE SET rating = EXCLUDED.rating, verified_reliable = EXCLUDED.verified_reliable,
+        review_note = EXCLUDED.review_note, user_name = EXCLUDED.user_name, updated_at = now()
+    `, [crypto.randomUUID(), resourceId, req.userId, member?.username || "Community Member", rating, verified, note]);
+    const summaries = await resourceRatingSummaries(req.userId, resourceId);
+    res.json({ success: true, summary: summaries[resourceId] });
+  });
+
+  const listBookmarks = (userId: string) =>
+    db.all("SELECT id, resource_id, resource_type, resource_title, created_at FROM resource_bookmarks WHERE user_id = ? ORDER BY created_at DESC", [userId]);
+
+  app.get("/api/resources/bookmarks", requireAuth, async (req: any, res) => {
+    res.json(await listBookmarks(req.userId));
+  });
+
+  app.post("/api/resources/bookmarks/toggle", requireAuth, async (req: any, res) => {
+    const resourceId = String(req.body?.resource_id || "").trim();
+    if (!RESOURCE_ID.test(resourceId)) return res.status(400).json({ error: "Missing or invalid resource_id" });
+    const type = String(req.body?.resource_type || "Resource").trim().slice(0, 60) || "Resource";
+    const title = String(req.body?.resource_title || "Saved Resource").trim().slice(0, 200) || "Saved Resource";
+    const removed = await db.run("DELETE FROM resource_bookmarks WHERE user_id = ? AND resource_id = ?", [req.userId, resourceId]);
+    if (removed.changes === 0) {
+      await db.run("INSERT INTO resource_bookmarks (id, user_id, resource_id, resource_type, resource_title) VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id, resource_id) DO NOTHING", [crypto.randomUUID(), req.userId, resourceId, type, title]);
+    }
+    res.json({ success: true, bookmarked: removed.changes === 0, bookmarks: await listBookmarks(req.userId) });
+  });
+
   // --- Case Tracker ---
   app.get("/api/cases", requireAuth, async (req: any, res) => {
     const events = (await db.all("SELECT * FROM case_events WHERE user_id = ? ORDER BY event_date DESC, created_at DESC", [req.userId]));
@@ -1163,6 +1884,69 @@ async function startServer() {
       res.json({ text: response.text || "" });
     } catch (err: any) {
       console.error("AI self-help error:", err?.message);
+      const e = geminiErrorStatus(err);
+      res.status(e.status).json({ error: e.message });
+    }
+  });
+
+  // AI Guide: the in-app assistant that knows the site's tabs and can suggest where to go.
+  // Takes the recent conversation ({ role, text } turns) and answers { text, suggestedTabs }.
+  const GUIDE_TABS = ['yard', 'mentorship', 'kites', 'resources', 'forum', 'opportunities', 'tools', 'mental-health', 'studio', 'workspace', 'cases', 'progress', 'calendar', 'vault', 'help', 'profile', 'expedition', 'ai-guide'];
+  const GUIDE_INSTRUCTION = `You are "Yard Guide AI", a friendly assistant built into The Yard, a community platform for people coming home from incarceration.
+
+Your roles:
+1. Website guide: explain how each section works and where to click.
+2. Tips and shortcuts: share practical tips, privacy controls and best practices for each feature.
+3. General knowledge: answer everyday questions (re-entry advice, resumes, budgeting, study help and so on) clearly and briefly.
+
+Site map (tab ids in backticks):
+- \`yard\` The Yard: member directory, meet-up status, kites, mentorship profile survey.
+- \`mentorship\` Mentorship: matching questionnaire, match scores, anonymous or direct requests, mentor reviews, shared milestones, video calls.
+- \`kites\` Kites: private messages between members.
+- \`resources\` Resources: mental health and self-help, court dockets, sentence estimator, parole contacts and UA check-in guide, bookmarks, community ratings, nearby services map.
+- \`forum\` Forum: discussions, community guidelines and Success Stories.
+- \`opportunities\` Opportunities: felony-friendly jobs, housing, job application tracker.
+- \`tools\` Legal Tools: court docket lookup and sentence reference.
+- \`mental-health\` Wellness: check-ins, journal, breathing tools, reminders.
+- \`cases\` Case Tracker; \`progress\` Progress Tracker; \`calendar\` Calendar; \`vault\` The Vault (documents); \`workspace\` Google Workspace; \`help\` Help Center; \`profile\` Profile; \`studio\` Studio Settings; \`expedition\` Expedition profile.
+
+When you recommend pages, end your answer with up to 3 markers in this exact form: [NAV:tab_id|Button Label]
+For Success Stories use [NAV:forum:stories|Open Success Stories].
+
+Be warm, clear and well structured. Never invent personal details about the member. For legal or medical topics give general information and suggest a licensed attorney or healthcare professional.`;
+
+  app.post("/api/ai/chat", requireAuth, aiLimiter, async (req: any, res) => {
+    const { messages, activeTab } = req.body || {};
+    if (!Array.isArray(messages) || messages.length === 0) {
+      return res.status(400).json({ error: "Please provide at least one message." });
+    }
+    const contents = messages.slice(-16).map((m: any) => ({
+      role: m?.role === "model" ? "model" : "user",
+      parts: [{ text: String(m?.text ?? "").slice(0, 4000) }],
+    }));
+    if (contents.every((c: any) => !c.parts[0].text.trim())) return res.status(400).json({ error: "Please type a message." });
+    const tabNote = typeof activeTab === "string" && GUIDE_TABS.includes(activeTab) ? `\n\nThe member is currently on the "${activeTab}" tab.` : "";
+    try {
+      const response = await getGeminiClient().models.generateContent({
+        model: GEMINI_MODEL,
+        contents,
+        config: { systemInstruction: GUIDE_INSTRUCTION + tabNote, abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS) },
+      });
+      const raw = (response.text || "").trim();
+      const navRegex = /\[NAV:([a-z0-9-]+)(?::([a-z0-9-]+))?\|([^\]]{1,60})\]/gi;
+      const suggestedTabs: { tab: string; subTab?: string; label: string }[] = [];
+      let match: RegExpExecArray | null;
+      while ((match = navRegex.exec(raw)) !== null) {
+        const tab = match[1].toLowerCase();
+        const subTab = match[2] ? match[2].toLowerCase() : undefined;
+        // Only tabs the app really has become buttons.
+        if (GUIDE_TABS.includes(tab) && suggestedTabs.length < 3 && !suggestedTabs.some((t) => t.tab === tab && t.subTab === subTab)) {
+          suggestedTabs.push({ tab, subTab, label: match[3].trim() });
+        }
+      }
+      res.json({ text: raw.replace(navRegex, "").trim(), suggestedTabs });
+    } catch (err: any) {
+      console.error("AI chat error:", err?.message);
       const e = geminiErrorStatus(err);
       res.status(e.status).json({ error: e.message });
     }

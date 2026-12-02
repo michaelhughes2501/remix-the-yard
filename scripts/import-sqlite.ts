@@ -12,7 +12,13 @@ export const TABLE_ORDER = [
   "users", "password_resets", "sessions", "mentorships", "documents", "jobs", "housing",
   "kites", "parole_officers", "threads", "replies", "notifications", "job_applications",
   "legal_cases", "moderation_logs", "connections", "case_events",
+  "testimonials", "testimonial_comments", "wellness_journals", "resource_bookmarks", "resource_ratings",
+  "mentorship_surveys", "mentorship_reviews", "video_calls", "video_signals",
 ];
+// The older app seeded sample ratings and reviews under made-up member ids
+// ("seed-1", "seed-rev-1-0", ...). Those rows point at no real member, so they
+// are skipped instead of failing the whole import.
+const FOREIGN_KEY_VIOLATION = "23503";
 const TIMESTAMP_COLUMNS = new Set(["created_at", "updated_at", "expires_at", "read_at", "timestamp"]);
 
 // SQLite CURRENT_TIMESTAMP is UTC text with no zone: "2025-01-02 03:04:05".
@@ -50,14 +56,23 @@ async function main() {
       const cols = sqliteCols.map((c) => `"${c}"`).join(", ");
       const placeholders = sqliteCols.map((_, i) => `$${i + 1}`).join(", ");
       let copied = 0;
+      let orphaned = 0;
       for (const row of rows) {
-        const r = await client.query(
-          `INSERT INTO ${table} (${cols}) VALUES (${placeholders}) ON CONFLICT DO NOTHING`,
-          sqliteCols.map((c) => toPg(c, row[c])),
-        );
-        copied += r.rowCount ?? 0;
+        await client.query("SAVEPOINT row_copy");
+        try {
+          const r = await client.query(
+            `INSERT INTO ${table} (${cols}) VALUES (${placeholders}) ON CONFLICT DO NOTHING`,
+            sqliteCols.map((c) => toPg(c, row[c])),
+          );
+          copied += r.rowCount ?? 0;
+          await client.query("RELEASE SAVEPOINT row_copy");
+        } catch (err: any) {
+          if (err?.code !== FOREIGN_KEY_VIOLATION) throw err;
+          await client.query("ROLLBACK TO SAVEPOINT row_copy");
+          orphaned += 1;
+        }
       }
-      console.log(`${table}: ${rows.length} in SQLite, ${copied} copied`);
+      console.log(`${table}: ${rows.length} in SQLite, ${copied} copied${orphaned ? `, ${orphaned} skipped (no matching member)` : ""}`);
     }
     await client.query("COMMIT");
   } catch (err: any) {

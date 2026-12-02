@@ -12,7 +12,7 @@
     "lint": "tsc --noEmit",
     "migrate": "tsx scripts/migrate.ts",
     "import:sqlite": "tsx scripts/import-sqlite.ts",
-    "test": "tsx --test src/db.test.ts src/api.test.ts src/neon-services.test.ts"
+    "test": "tsx --test src/db.test.ts src/api.test.ts src/neon-services.test.ts src/older-features.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1170.0",
@@ -22,6 +22,7 @@
     "@tailwindcss/vite": "^4.1.14",
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.1.0",
+    "@vis.gl/react-google-maps": "^1.10.2",
     "@vitejs/plugin-react": "^6.0.3",
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
@@ -37,11 +38,13 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^10.1.0",
+    "recharts": "^3.11.3",
     "tailwind-merge": "^3.5.0"
   },
   "devDependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@types/express": "^5.0.6",
+    "@types/google.maps": "^3.67.0",
     "@types/node": "^26.0.1",
     "@types/pg": "^8.15.5",
     "@types/react": "^19.2.17",

@@ -47,7 +47,7 @@ Postgres on Neon through `src/db.ts` (`await db.get/all/run(sql, params)`, `?` p
 
 Sign-in runs on Neon Auth when `NEON_AUTH_BASE_URL` is set (`src/neon-auth.ts`, browser side `src/lib/neon-auth-client.ts`); uploaded files go to Neon Object Storage when the `AWS_*` storage settings are set (`src/storage.ts`). `src/neon-services.test.ts` checks both against local stand-ins.
 
-**Tables**: users, sessions, password_resets, mentorships, documents, jobs, housing, kites, parole_officers, threads, replies, notifications, job_applications, legal_cases, moderation_logs, connections
+**Tables**: users, sessions, password_resets, mentorships, documents, jobs, housing, kites, parole_officers, threads, replies, notifications, job_applications, legal_cases, moderation_logs, connections, case_events, testimonials, testimonial_comments, testimonial_likes, wellness_journals, resource_bookmarks, resource_ratings, mentorship_surveys, mentorship_reviews, video_calls, video_signals
 
 ## Key Conventions
 
@@ -58,7 +58,7 @@ All API routes are in `server.ts`. Pattern:
 - Routes use `req.userId` (injected by `requireAuth`)
 
 ### Frontend Navigation
-Tab-based SPA. Tab IDs: `yard`, `kites`, `resources`, `tools`, `forum`, `mentorship`, `vault`, `profile`, `opportunities`, `admin`, `help`, `cases`, `workspace`
+Tab-based SPA with a left sidebar. Tab IDs: `yard`, `ai-guide`, `expedition`, `kites`, `resources`, `tools`, `forum`, `mentorship`, `vault`, `profile`, `opportunities`, `admin`, `help`, `cases`, `workspace`, `mental-health`, `calendar`, `progress`, `studio`. Any screen can switch tabs with `window.dispatchEvent(new CustomEvent('changeTab', { detail: '<tab>' }))`. Secondary tabs load lazily (`React.lazy` in `App.tsx`).
 
 ### Auth Flow
 1. Register/login → get `token` (UUID) → stored in `localStorage`
@@ -72,14 +72,16 @@ Legacy: `is_admin = 1` maps to `super_admin`
 ## Environment Variables
 
 ```env
-GEMINI_API_KEY=   # Required for AI features
-APP_URL=          # Base URL (used for OAuth callbacks, optional)
+GEMINI_API_KEY=            # Required for AI features (server only)
+GEMINI_MODEL=              # Optional model override
+GOOGLE_MAPS_PLATFORM_KEY=  # Optional browser key for the Nearby Services map (build time)
+APP_URL=                   # Base URL (used for OAuth callbacks, optional)
 ```
 
 ## Known Limitations
 - Passwords are hashed with Node's built-in `crypto.scryptSync` (per-user random salt, `salt:hash` hex format, `crypto.timingSafeEqual` on verify) — see `hashPassword`/`verifyPassword` in `server.ts`. Not plaintext; this doc previously said otherwise.
 - No formal migration system — schema changes via ALTER TABLE in server.ts startup
-- No test suite
+- Tests: `npm test` (node:test against PGlite; `src/older-features.test.ts` covers the features carried over from the older app)
 - Firebase integration is optional/unused; the app's own data is in Postgres
 
 ---

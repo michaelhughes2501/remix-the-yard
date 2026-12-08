@@ -693,8 +693,12 @@ export default function App() {
   return (
     <AuthProvider>
       <MainApp />
-      <SpeedInsights />
-      <Analytics />
+      {import.meta.env.VITE_ON_VERCEL && (
+        <>
+          <SpeedInsights />
+          <Analytics />
+        </>
+      )}
     </AuthProvider>
   );
 }

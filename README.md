@@ -43,6 +43,28 @@ Once started, open your web browser to **`http://localhost:3000`** to interact w
 
 ---
 
+## ✨ Features
+
+- **The Yard**: member directory, connections, "open to meet" status, mentorship profile survey and match scores.
+- **Mentorship**: matching questionnaire, mentor matches, anonymous or named requests (a request always waits for the mentor to accept), mentor reviews (only from members the mentor accepted), a shared 6-step milestone tracker, and peer-to-peer video calls.
+- **Kites**: private messages; kites inside an anonymous mentorship show the mentee as "Anonymous Mentee".
+- **Forum**: discussions, community guidelines, and **Success Stories** (post a story, one like per member, comments).
+- **Resources**: mental health and self-help, 50-state court dockets, sentence estimator, parole contacts and UA check-ins, private bookmarks, community 1-to-5 ratings, and a Nearby Services map.
+- **Wellness**: private journal, breathing pacer, and optional daily reminders.
+- **Opportunities**, **Legal Tools**, **Case Tracker**, **Progress Tracker**, **Calendar**, **The Vault** (documents, rename and re-file), **Workspace** (Google), **Help Center**, **Profile**.
+- **AI Guide**: a floating assistant (and a full-page view) that answers questions and suggests which tab to open. All AI runs on the server; the Gemini key never reaches the browser.
+- **Installable app**: a web manifest and a service worker that caches the app shell only (API data is never cached).
+
+### Optional settings for these features
+- `GEMINI_API_KEY` (and optional `GEMINI_MODEL`): AI Guide, docket search, sentence estimator and self-help guides. Without it those answer "not set up yet".
+- `GOOGLE_MAPS_PLATFORM_KEY`: the Nearby Services map. It is a browser key built into the page, so restrict it to the site's address in Google Cloud Console. Set it for the build and on the server (the server then allows Google's Maps origins in its content security policy).
+- Video calls use the browser's WebRTC with Google's public STUN servers; members on strict networks may need a TURN server, which is not set up.
+
+### Schema for these features
+`migrations/003_older_yard_features.sql` adds the success story, wellness, bookmark, rating, mentorship survey and review, and video call tables, plus the extra profile fields. It is additive and safe to run again: `DATABASE_URL_UNPOOLED=... npm run migrate`. `npm run import:sqlite` also copies these tables from an old `app.db`, skipping the old app's sample rows that point at no real member.
+
+---
+
 ## 📁 Project Architecture & Structure
 
 The codebase is simple and organized:

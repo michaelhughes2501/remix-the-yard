@@ -3,6 +3,7 @@ import express from "express";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import { createServer as createViteServer } from "vite";
+import http from "http";
 import path from "path";
 import { fileURLToPath } from "url";
 import { createDb, isUniqueViolation } from "./src/db.ts";
@@ -1960,9 +1961,12 @@ Be warm, clear and well structured. Never invent personal details about the memb
   });
 
   // Vite middleware for development
+  const httpServer = http.createServer(app);
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      // HMR's WebSocket shares the app's HTTP server and port instead of Vite's fixed 24678,
+      // so two dev servers on one machine don't collide.
+      server: { middlewareMode: true, ws: { server: httpServer } },
       appType: "spa",
     });
     app.use(vite.middlewares);
@@ -1974,7 +1978,7 @@ Be warm, clear and well structured. Never invent personal details about the memb
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
 }

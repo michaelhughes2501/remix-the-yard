@@ -24,7 +24,9 @@ function getGeminiClient(): GoogleGenAI {
     err.notConfigured = true;
     throw err;
   }
-  return new GoogleGenAI({ apiKey });
+  // @google/genai 3 defaults the Gemini Developer API to "v1"; keep "v1beta", which the
+  // app was built against (preview models and the googleSearch tool).
+  return new GoogleGenAI({ apiKey, apiVersion: "v1beta" });
 }
 // Upper bound for one Gemini call, so a slow provider can't hold a request open.
 const GEMINI_TIMEOUT_MS = 20_000;

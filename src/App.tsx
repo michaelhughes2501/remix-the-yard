@@ -21,8 +21,6 @@ import {
   Calendar,
   Sun,
   Moon,
-  Clapperboard,
-  Compass,
   ChevronRight,
   Sparkles
 } from 'lucide-react';
@@ -58,8 +56,6 @@ import QuickActions from './components/QuickActions';
 const MentalHealthSupport = lazy(() => import('./components/MentalHealthSupport'));
 const EventCalendar = lazy(() => import('./components/EventCalendar'));
 const ProgressTracker = lazy(() => import('./components/ProgressTracker'));
-const StudioConsole = lazy(() => import('./components/StudioConsole'));
-const ExpeditionPreferences = lazy(() => import('./components/ExpeditionPreferences'));
 import AIGuideBot from './components/AIGuideBot';
 
 type Tab =
@@ -169,7 +165,6 @@ function MainApp() {
   }
 
   const tabs: { id: Tab; name: string; icon: React.ComponentType<{ size?: number; className?: string }> }[] = [
-    { id: 'expedition', name: 'Expedition profile', icon: Compass },
     { id: 'ai-guide', name: 'AI Guide', icon: Sparkles },
     { id: 'yard', name: 'The Yard', icon: Users },
     { id: 'mentorship', name: 'Mentorship', icon: ShieldCheck },
@@ -179,7 +174,6 @@ function MainApp() {
     { id: 'opportunities', name: 'Opportunities', icon: Briefcase },
     { id: 'tools', name: 'Legal Tools', icon: Scale },
     { id: 'mental-health', name: 'Wellness', icon: HeartPulse },
-    { id: 'studio', name: 'Studio Settings', icon: Clapperboard },
     { id: 'workspace', name: 'Workspace', icon: Globe },
     { id: 'cases', name: 'Case Tracker', icon: Scale },
     { id: 'progress', name: 'Progress Tracker', icon: TrendingUp },
@@ -216,8 +210,6 @@ function MainApp() {
 
   const renderContent = () => {
     switch (activeTab) {
-      case 'expedition':
-        return <ExpeditionPreferences onNavigateTab={tab => setActiveTab(tab as Tab)} />;
       case 'ai-guide':
         return (
           <AIGuideBot
@@ -228,8 +220,6 @@ function MainApp() {
         );
       case 'yard':
         return <TheYard />;
-      case 'studio':
-        return <StudioConsole />;
       case 'opportunities':
         return <Opportunities initialTab={opportunitiesSubTab} />;
       case 'forum':

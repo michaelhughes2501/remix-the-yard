@@ -1,12 +1,46 @@
+# The Yard local stack.
+#   docker compose up --build      Postgres + migrations + app on http://localhost:3000
+# Put GEMINI_API_KEY, NEON_AUTH_BASE_URL etc. in .env (optional; the app runs without them).
 services:
-  app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: remix-the-yard
-    ports:
-      - "5175:5175"
+  db:
+    image: postgres:16-alpine
     environment:
-      NODE_ENV: production
-      PORT: 5175
+      POSTGRES_USER: yard
+      POSTGRES_PASSWORD: yard
+      POSTGRES_DB: yard
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U yard"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL_UNPOOLED: postgres://yard:yard@db:5432/yard
+    command: ["npx", "tsx", "scripts/migrate.ts"]
+    restart: "no"
+
+  app:
+    build: .
+    container_name: the-yard
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgres://yard:yard@db:5432/yard
+      PORT: 3000
+    ports:
+      - "${YARD_PORT:-3000}:3000"
     restart: unless-stopped
+
+volumes:
+  db-data:

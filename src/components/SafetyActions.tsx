@@ -3,7 +3,7 @@ import { Flag, Ban, X } from 'lucide-react';
 import { useAuth } from '../AuthContext';
 
 // Report and block, for members, kites, posts, calls and AI replies (Google Play requires both).
-export type ReportTarget = 'member' | 'kite' | 'thread' | 'reply' | 'video_call' | 'story' | 'ai_reply';
+export type ReportTarget = 'member' | 'kite' | 'thread' | 'reply' | 'video_call' | 'story' | 'meetup' | 'ai_reply';
 
 const REASONS: { id: string; label: string }[] = [
   { id: 'harassment', label: 'Harassment or bullying' },

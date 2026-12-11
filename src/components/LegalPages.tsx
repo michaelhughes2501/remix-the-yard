@@ -59,9 +59,10 @@ function PrivacyPolicy() {
         <li><strong>Account:</strong> your email address and username. Sign-in is handled by Neon Auth; we never see your password in plain text.</li>
         <li><strong>Profile:</strong> what you choose to add, such as facility history, location, bio, age, gender, pronouns, relationship status, what you are looking for and a photo. You can hide your location and history from other members.</li>
         <li><strong>What you post and send:</strong> kites (private messages), forum posts and replies, success stories, comments, mentorship requests, reviews and reports.</li>
-        <li><strong>Your private tools:</strong> wellness journal entries, case tracker entries, parole officer contacts, saved resources and files you upload to The Vault. Only you can see these.</li>
+        <li><strong>Your private tools:</strong> wellness journal entries, daily mood check-ins, case tracker entries, parole officer contacts, parole check-in dates, drug test (UA) call-in logs, saved resources and files you upload to The Vault. Only you can see these.</li>
+        <li><strong>Meetups:</strong> meetups you post or join, including the place and time. Other members see the meetup, who is hosting and who is going.</li>
         <li><strong>Video calls:</strong> calls run directly between the two members&apos; devices. We store who called whom and when, not the audio or video.</li>
-        <li><strong>Location:</strong> the service map can use your device&apos;s location to show nearby services, only when you allow it. We do not store it.</li>
+        <li><strong>Location:</strong> the service map can use your device&apos;s location to show nearby services, only when you allow it, and we don&apos;t store that. During a Safe Walk, if you turn on location sharing, we store your location every 30 seconds until the walk ends, and show it to the member or moderators you picked to watch over you.</li>
         <li><strong>AI Guide:</strong> what you type to the AI Guide and other AI tools is sent to Google&apos;s Gemini service to write the answer.</li>
         <li><strong>Technical data:</strong> basic server logs (such as IP address and errors) to keep the service running and secure.</li>
       </List>
@@ -163,7 +164,7 @@ function DeleteAccount() {
       <H2>By email</H2>
       <p>If you can&apos;t sign in, email <Email subject="Delete my account" /> from the address on your account and say you want it deleted. We reply within 7 days.</p>
       <H2>What gets deleted</H2>
-      <p>Your sign-in, profile, photo, kites, forum posts and replies, stories, comments, journal entries, case tracker entries, parole officer contacts, Vault files, connections, mentorships and call history. Reports you filed are kept for moderators with your name removed. Server logs are kept for up to 30 days.</p>
+      <p>Your sign-in, profile, photo, kites, forum posts and replies, stories, comments, journal entries, daily check-ins, case tracker entries, parole officer contacts and check-ins, test logs, meetups you posted, Safe Walks, Vault files, connections, mentorships and call history. Reports you filed are kept for moderators with your name removed. Server logs are kept for up to 30 days.</p>
     </Shell>
   );
 }

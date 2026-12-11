@@ -321,7 +321,7 @@ export function registerReentryTools(app: Express, deps: Deps) {
     const { n } = (await db.get("SELECT COUNT(*) AS n FROM yard_meetup_rsvps WHERE meetup_id = ?", [m.id])) as any;
     if (n >= m.max_attendees) return res.status(409).json({ error: "This meetup is full." });
     await db.run("INSERT INTO yard_meetup_rsvps (meetup_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING", [m.id, req.userId]);
-    if (m.creator_id !== req.userId) await notify(m.creator_id, "meetup_rsvp", `${await username(req.userId)} is coming to your meetup.`, "yard");
+    if (m.creator_id !== req.userId) await notify(m.creator_id, "meetup_rsvp", `${await username(req.userId)} is coming to your meetup.`, "meetups");
     res.json({ success: true, status: "rsvped" });
   });
 
@@ -347,9 +347,9 @@ export function registerReentryTools(app: Express, deps: Deps) {
 
   const tellContact = async (s: any, type: string, content: string) => {
     if (s.contact_type === "moderator") {
-      for (const id of await moderatorIds()) if (id !== s.user_id) await notify(id, type, content, "safe_walk");
+      for (const id of await moderatorIds()) if (id !== s.user_id) await notify(id, type, content, "safe-walk");
     } else if (s.contact_id) {
-      await notify(s.contact_id, type, content, "safe_walk");
+      await notify(s.contact_id, type, content, "safe-walk");
     }
   };
 
@@ -429,8 +429,8 @@ export function registerReentryTools(app: Express, deps: Deps) {
     );
     const msg = `${await username(req.userId)} asked for help on the way to ${s.destination}. Open Safe Walk to see where they are. If they're in danger, call 911.`;
     const notified = new Set<string>();
-    for (const id of await moderatorIds()) if (id !== s.user_id) { await notify(id, "emergency_safe_walk", msg, "safe_walk"); notified.add(id); }
-    if (s.contact_id && !notified.has(s.contact_id)) await notify(s.contact_id, "emergency_safe_walk", msg, "safe_walk");
+    for (const id of await moderatorIds()) if (id !== s.user_id) { await notify(id, "emergency_safe_walk", msg, "safe-walk"); notified.add(id); }
+    if (s.contact_id && !notified.has(s.contact_id)) await notify(s.contact_id, "emergency_safe_walk", msg, "safe-walk");
     res.json({ success: true });
   });
 

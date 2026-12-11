@@ -118,6 +118,12 @@ export interface ParoleOfficer {
   agency: string;
   phone: string;
   district: string;
+  email?: string;
+  parole_number?: string;
+  supervision_level?: string;
+  curfew_time?: string;
+  travel_restrictions?: string;
+  notes?: string;
 }
 
 export interface Thread {
@@ -287,3 +293,146 @@ export interface MentorReviewSummary {
 }
 
 
+
+// ── Tools carried over from Google AI Connect ──
+export interface ParoleCheckIn {
+  id: string;
+  user_id: string;
+  officer_id?: string;
+  officer_name?: string;
+  checkin_date: string;
+  checkin_time: string;
+  location: string;
+  checkin_type: 'in_person' | 'phone' | 'home_visit' | 'kiosk' | 'court';
+  status: 'scheduled' | 'completed' | 'rescheduled' | 'missed';
+  notes?: string;
+  created_at: string;
+}
+
+export interface UATestLog {
+  id: string;
+  user_id: string;
+  call_date: string;
+  color_assigned: string;
+  was_called: number; // 0 or 1
+  test_location?: string;
+  testing_window?: string;
+  status: 'no_test_required' | 'scheduled' | 'completed_clean' | 'prescription_verified' | 'contested';
+  notes?: string;
+  created_at: string;
+}
+
+export interface YardMeetup {
+  id: string;
+  creator_id: string;
+  creator_name: string;
+  creator_facility?: string;
+  title: string;
+  category: 'coffee_fellowship' | 'yard_workout' | 'sober_social' | 'reentry_circle' | 'career_mixer' | 'safe_date';
+  description: string;
+  location_name: string;
+  address: string;
+  city: string;
+  state: string;
+  meetup_date: string;
+  meetup_time: string;
+  max_attendees: number;
+  safety_notes?: string;
+  attendee_count: number;
+  is_rsvped: boolean;
+  is_mine?: boolean;
+  attendees?: { user_id: string; username: string }[];
+  created_at: string;
+}
+
+export interface SafeWalkSession {
+  id: string;
+  user_id: string;
+  user_name?: string;
+  contact_id?: string;
+  contact_name: string;
+  contact_type: 'member' | 'moderator';
+  destination: string;
+  eta_minutes: number;
+  status: 'active' | 'arrived' | 'alert' | 'completed';
+  start_lat?: number;
+  start_lng?: number;
+  current_lat?: number;
+  current_lng?: number;
+  breadcrumbs?: { lat: number; lng: number; time: string }[];
+  alert_notes?: string;
+  started_at: string;
+  updated_at: string;
+  completed_at?: string;
+}
+
+export interface AchievementBadge {
+  id: string;
+  category: 'mentor' | 'forum' | 'resource' | 'safety';
+  categoryLabel: string;
+  name: string;
+  description: string;
+  icon: string;
+  tier: 'bronze' | 'silver' | 'gold' | 'platinum';
+  unlocked: boolean;
+  progress: number;
+  target: number;
+  unlocked_at?: string | null;
+}
+
+export interface AchievementStats {
+  is_mentor: boolean;
+  active_mentorships: number;
+  completed_mentorships: number;
+  threads_created: number;
+  replies_posted: number;
+  resources_found: number;
+  jobs_posted: number;
+  housing_posted: number;
+  safe_walks_completed: number;
+  safe_walks_monitored: number;
+  documents_vaulted: number;
+  cases_tracked: number;
+  checkins?: number;
+  total_badges_unlocked: number;
+  total_badges_available: number;
+}
+
+export interface UserAchievements {
+  stats: AchievementStats;
+  badges: AchievementBadge[];
+}
+
+export interface CheckInGoalItem {
+  id: string;
+  text: string;
+  completed: boolean;
+}
+
+export interface DailyCheckIn {
+  id: string;
+  user_id: string;
+  date: string; // YYYY-MM-DD
+  mood_score: number; // 1 to 5
+  mood_label: string;
+  emotions: string[];
+  goal_progress: number; // 0 to 100
+  goals_data?: CheckInGoalItem[];
+  daily_challenges?: string;
+  daily_wins?: string;
+  gratitude?: string;
+  notes?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CheckInStats {
+  currentStreak: number;
+  longestStreak: number;
+  totalCheckins: number;
+  averageMood: number;
+  checkedInToday: boolean;
+  moodDistribution: Record<number, number>;
+  topEmotions: { emotion: string; count: number }[];
+  averageGoalProgress: number;
+}

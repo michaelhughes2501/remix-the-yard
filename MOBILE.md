@@ -7,6 +7,7 @@ inside the phone from `https://localhost`. It calls the live API at
 - App id: `com.feloniousapps.theyard` (can't change after the first Play upload)
 - App name: The Yard
 - Target SDK 36, min SDK 24, backups off
+- Permissions: internet, and foreground location (service map, Safe Walk). No background location.
 - Build settings: `.env.android` (`VITE_API_URL`, `VITE_NEON_AUTH_URL`)
 - `src/lib/api-base.ts` sends every `fetch('/api/...')` to `VITE_API_URL` in the app; on the website it does nothing.
 

@@ -1,0 +1,8 @@
+{
+	"appId": "com.feloniousapps.theyard",
+	"appName": "The Yard",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https"
+	}
+}

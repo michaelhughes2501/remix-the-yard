@@ -9,6 +9,7 @@ import { fileURLToPath } from "url";
 import { createDb, isUniqueViolation } from "./src/db.ts";
 import { neonAuthConfig, createTokenVerifier, baseUsername, type NeonAuthClaims } from "./src/neon-auth.ts";
 import { createStorage, splitDataUrl } from "./src/storage.ts";
+import { registerReentryTools } from "./src/reentry-tools.ts";
 import crypto from "crypto";
 import fs from "fs";
 import { GoogleGenAI } from "@google/genai";
@@ -313,7 +314,7 @@ async function startServer() {
   }
 
   const REPORT_REASONS = ["harassment", "threats", "hate", "sexual_content", "scam", "spam", "underage", "impersonation", "self_harm", "harmful_ai_reply", "other"];
-  const REPORT_TARGETS = ["member", "kite", "thread", "reply", "video_call", "story", "ai_reply"];
+  const REPORT_TARGETS = ["member", "kite", "thread", "reply", "video_call", "story", "meetup", "ai_reply"];
 
   // API routes
   app.get("/api/health", async (req, res) => {
@@ -449,6 +450,10 @@ async function startServer() {
       const t = (await db.get("SELECT user_id FROM testimonials WHERE id = ?", [targetId])) as any;
       if (!t) return res.status(404).json({ error: "Story not found" });
       reported = t.user_id;
+    } else if (targetType === "meetup") {
+      const m = (await db.get("SELECT creator_id FROM yard_meetups WHERE id = ?", [targetId])) as any;
+      if (!m) return res.status(404).json({ error: "Meetup not found" });
+      reported = m.creator_id;
     } else if (targetType === "video_call") {
       const c = (await db.get("SELECT caller_id, receiver_id FROM video_calls WHERE id = ? AND (caller_id = ? OR receiver_id = ?)", [targetId, req.userId, req.userId])) as any;
       if (!c) return res.status(404).json({ error: "Call not found" });
@@ -1456,13 +1461,19 @@ async function startServer() {
 
   app.post("/api/parole-officers", requireAuth, async (req: any, res) => {
     const { name, agency, phone, district } = req.body;
+    // Optional supervision details (the parole tools carried over from Google AI Connect use them).
+    const opt = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+    const b = req.body || {};
     const id = crypto.randomUUID();
-    (await db.run("INSERT INTO parole_officers (id, user_id, name, agency, phone, district) VALUES (?, ?, ?, ?, ?, ?)", [id, req.userId, name, agency, phone, district]));
+    (await db.run(
+      "INSERT INTO parole_officers (id, user_id, name, agency, phone, district, email, parole_number, supervision_level, curfew_time, travel_restrictions, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [id, req.userId, name, agency, phone, district, opt(b.email, 200), opt(b.parole_number, 60), opt(b.supervision_level, 60), opt(b.curfew_time, 40), opt(b.travel_restrictions, 500), opt(b.notes, 2000)],
+    ));
     
     const notifId = crypto.randomUUID();
     (await db.run("INSERT INTO notifications (id, user_id, type, content, link) VALUES (?, ?, ?, ?, ?)", [notifId, req.userId, 'po_update', `Added new parole officer: ${name}`, 'tools']));
 
-    res.json({ success: true, officer: { id, user_id: req.userId, name, agency, phone, district } });
+    res.json({ success: true, officer: await db.get("SELECT * FROM parole_officers WHERE id = ?", [id]) });
   });
 
   app.delete("/api/parole-officers/:id", requireAuth, async (req: any, res) => {
@@ -1761,6 +1772,10 @@ async function startServer() {
     const u = (await db.get("SELECT role, is_admin FROM users WHERE id = ?", [userId])) as any;
     return !!u && (u.is_admin === 1 || ['moderator', 'admin', 'super_admin'].includes(u.role));
   };
+
+  // Daily check-ins, parole check-ins, test logs, meetups, Safe Walk and achievements
+  // (carried over from Google AI Connect).
+  registerReentryTools(app, { db, requireAuth, requireAgreements, isModerator, isBlockedBetween, blockedIds });
 
   app.get("/api/testimonials", requireAuth, async (req: any, res) => {
     const stories = (await db.all(`

@@ -12,7 +12,7 @@
     "lint": "tsc --noEmit",
     "migrate": "tsx scripts/migrate.ts",
     "import:sqlite": "tsx scripts/import-sqlite.ts",
-    "test": "tsx --test src/db.test.ts src/api.test.ts src/neon-services.test.ts src/older-features.test.ts src/safety.test.ts"
+    "test": "tsx --test src/db.test.ts src/api.test.ts src/neon-services.test.ts src/older-features.test.ts src/safety.test.ts src/reentry-tools.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1170.0",

@@ -161,3 +161,16 @@ test("every module works on Postgres", async () => {
   await ok("POST", "/api/auth/logout", A);
   assert.equal((await call("GET", "/api/auth/me", A)).status, 401);
 });
+
+test("the Android app's origin gets CORS headers and other sites don't", async () => {
+  const pre = await fetch(`${base}/api/auth/me`, {
+    method: "OPTIONS",
+    headers: { origin: "https://localhost", "access-control-request-method": "GET", "access-control-request-headers": "authorization" },
+  });
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get("access-control-allow-origin"), "https://localhost");
+  assert.match(pre.headers.get("access-control-allow-headers") || "", /Authorization/);
+  assert.equal(pre.headers.get("access-control-allow-credentials"), null);
+  const other = await fetch(`${base}/api/health`, { headers: { origin: "https://evil.example" } });
+  assert.equal(other.headers.get("access-control-allow-origin"), null);
+});

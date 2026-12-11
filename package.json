@@ -12,10 +12,13 @@
     "lint": "tsc --noEmit",
     "migrate": "tsx scripts/migrate.ts",
     "import:sqlite": "tsx scripts/import-sqlite.ts",
-    "test": "tsx --test src/db.test.ts src/api.test.ts src/neon-services.test.ts src/older-features.test.ts"
+    "test": "tsx --test src/db.test.ts src/api.test.ts src/neon-services.test.ts src/older-features.test.ts",
+    "app:bundle": "node scripts/android-bundle.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1170.0",
+    "@capacitor/android": "8.6.2",
+    "@capacitor/core": "8.6.2",
     "@electric-sql/pglite": "^0.6.1",
     "@google/genai": "^3.7.0",
     "@neon/auth": "^0.8.2",
@@ -42,6 +45,7 @@
     "tailwind-merge": "^3.5.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.6.2",
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@types/express": "^5.0.6",
     "@types/google.maps": "^3.67.0",

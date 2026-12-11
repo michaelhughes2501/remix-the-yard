@@ -16,7 +16,7 @@ test("the schema has every table, and the admin queries run on Postgres", async 
   const db = await createDb({ DB_DRIVER: "pglite" }, true);
   try {
     const { n } = await db.get("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = 'public'");
-    assert.equal(n, 27);
+    assert.equal(n, 29); // 27 + blocks and reports (migration 004)
     await db.run("INSERT INTO users (id, username, email, is_admin) VALUES (?, ?, ?, 1), (?, ?, ?, 0)", ["m", "mod", "m@x", "u", "sam", "s@x"]);
     await db.run("INSERT INTO threads (id, author_id, title, content, is_flagged) VALUES ('t', 'u', 'T', 'C', 1)");
     await db.run("INSERT INTO replies (id, thread_id, author_id, content, is_flagged) VALUES ('r', 't', 'u', 'R', 1)");

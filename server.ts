@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import express from "express";
 import helmet from "helmet";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 import { createServer as createViteServer } from "vite";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -404,7 +404,7 @@ async function startServer() {
     res.json({ success: true });
   });
 
-  app.post("/api/auth/forgot-password", (req, res) => {
+  app.post("/api/auth/forgot-password", authLimiter, (req, res) => {
     const { email } = req.body;
     const user = db.prepare("SELECT id FROM users WHERE email = ?").get(email) as any;
     
@@ -429,8 +429,11 @@ async function startServer() {
     }
   });
 
-  app.post("/api/auth/reset-password", (req, res) => {
+  app.post("/api/auth/reset-password", authLimiter, (req, res) => {
     const { token, newPassword } = req.body;
+    if (typeof token !== "string" || !token || typeof newPassword !== "string" || newPassword.length < 8) {
+      return res.status(400).json({ error: "A valid reset token and a password of at least 8 characters are required" });
+    }
     
     const reset = db.prepare("SELECT user_id, expires_at FROM password_resets WHERE token = ?").get(token) as any;
     
@@ -1255,7 +1258,8 @@ async function startServer() {
   } else {
     // Production static serving
     app.use(express.static(path.join(__dirname, "dist")));
-    app.get("*", (req, res) => {
+    // Express 5 (path-to-regexp v8) rejects a bare "*"; "/{*splat}" matches every path, including "/".
+    app.get("/{*splat}", (req, res) => {
       res.sendFile(path.join(__dirname, "dist", "index.html"));
     });
   }

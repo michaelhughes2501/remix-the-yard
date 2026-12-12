@@ -170,6 +170,22 @@ async function startServer() {
     app.set("trust proxy", 1);
   }
 
+  // The Android app runs the site from https://localhost and calls this API with a
+  // bearer token (no cookies), so only those origins get CORS headers.
+  const APP_ORIGINS = new Set(["https://localhost", "capacitor://localhost"]);
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && APP_ORIGINS.has(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+      res.setHeader("Access-Control-Max-Age", "600");
+      if (req.method === "OPTIONS") return void res.status(204).end();
+    }
+    next();
+  });
+
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 20,

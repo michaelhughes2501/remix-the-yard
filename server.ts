@@ -10,6 +10,7 @@ import { createDb, isUniqueViolation } from "./src/db.ts";
 import { neonAuthConfig, createTokenVerifier, baseUsername, type NeonAuthClaims } from "./src/neon-auth.ts";
 import { createStorage, splitDataUrl } from "./src/storage.ts";
 import { registerReentryTools } from "./src/reentry-tools.ts";
+import { registerFelonappFeatures } from "./src/felonapp-features.ts";
 import crypto from "crypto";
 import fs from "fs";
 import { GoogleGenAI } from "@google/genai";
@@ -1792,6 +1793,22 @@ async function startServer() {
   // Daily check-ins, parole check-ins, test logs, meetups, Safe Walk and achievements
   // (carried over from Google AI Connect).
   registerReentryTools(app, { db, requireAuth, requireAgreements, isModerator, isBlockedBetween, blockedIds });
+  // Court dates, cellies and the structured sentence estimate, folded in from felonapp.
+  registerFelonappFeatures(app, {
+    db,
+    requireAuth,
+    aiLimiter,
+    blockedIds,
+    generateText: async (prompt) => {
+      const response = await getGeminiClient().models.generateContent({
+        model: GEMINI_MODEL,
+        contents: prompt,
+        config: { abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS) },
+      });
+      return response.text || "";
+    },
+    aiErrorStatus: geminiErrorStatus,
+  });
 
   app.get("/api/testimonials", requireAuth, async (req: any, res) => {
     const stories = (await db.all(`

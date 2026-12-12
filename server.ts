@@ -252,6 +252,69 @@ async function startServer() {
     next();
   };
 
+  // ---- Member safety (Google Play): 18+ and terms, blocking, reports, account deletion ----
+  // Contact and posting routes need both agreements on record.
+  const requireAgreements = async (req: any, res: any, next: any) => {
+    const u = (await db.get("SELECT adult_confirmed_at, terms_accepted_at FROM users WHERE id = ?", [req.userId])) as any;
+    if (!u?.adult_confirmed_at || !u?.terms_accepted_at) {
+      return res.status(403).json({ error: "Please confirm you are 18 or older and accept the terms first.", code: "agreements_required" });
+    }
+    next();
+  };
+
+  // Everyone this member blocked or was blocked by. Each side stops seeing the other.
+  async function blockedIds(userId: string): Promise<Set<string>> {
+    const rows = (await db.all(
+      "SELECT blocked_id AS id FROM blocks WHERE blocker_id = ? UNION SELECT blocker_id AS id FROM blocks WHERE blocked_id = ?",
+      [userId, userId],
+    )) as { id: string }[];
+    return new Set(rows.map((r) => r.id));
+  }
+
+  async function isBlockedBetween(a: string, b: string): Promise<boolean> {
+    return !!(await db.get(
+      "SELECT 1 FROM blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)",
+      [a, b, b, a],
+    ));
+  }
+
+  async function blockMember(blockerId: string, blockedId: string) {
+    await db.run("INSERT INTO blocks (blocker_id, blocked_id) VALUES (?, ?) ON CONFLICT (blocker_id, blocked_id) DO NOTHING", [blockerId, blockedId]);
+    // A block also ends what tied the two together.
+    await db.run("DELETE FROM connections WHERE (requester_id = ? AND receiver_id = ?) OR (requester_id = ? AND receiver_id = ?)", [blockerId, blockedId, blockedId, blockerId]);
+    await db.run(
+      "UPDATE video_calls SET status = 'completed', updated_at = now() WHERE status IN ('ringing', 'connected') AND ((caller_id = ? AND receiver_id = ?) OR (caller_id = ? AND receiver_id = ?))",
+      [blockerId, blockedId, blockedId, blockerId],
+    );
+  }
+
+  // Removes a member and everything tied to them. Used by self-service deletion and by admins.
+  async function deleteMember(userId: string) {
+    await db.run("DELETE FROM replies WHERE author_id = ?", [userId]);
+    await db.run("DELETE FROM replies WHERE thread_id IN (SELECT id FROM threads WHERE author_id = ?)", [userId]);
+    await db.run("DELETE FROM threads WHERE author_id = ?", [userId]);
+    await removeStoredFiles("user_id = ?", [userId]);
+    await db.run("DELETE FROM documents WHERE user_id = ?", [userId]);
+    await db.run("DELETE FROM sessions WHERE user_id = ?", [userId]);
+    await db.run("DELETE FROM password_resets WHERE user_id = ?", [userId]);
+    await db.run("DELETE FROM parole_officers WHERE user_id = ?", [userId]);
+    await db.run("DELETE FROM notifications WHERE user_id = ?", [userId]);
+    await db.run("DELETE FROM kites WHERE sender_id = ? OR receiver_id = ?", [userId, userId]);
+    await db.run("DELETE FROM mentorships WHERE mentor_id = ? OR mentee_id = ?", [userId, userId]);
+    await db.run("DELETE FROM jobs WHERE posted_by = ?", [userId]);
+    await db.run("DELETE FROM housing WHERE posted_by = ?", [userId]);
+    // Reports this member filed stay for moderators, without their name on them.
+    await db.run("UPDATE reports SET reporter_id = NULL WHERE reporter_id = ?", [userId]);
+    // Everything else that points at the member goes with the row (ON DELETE CASCADE).
+    await db.run("DELETE FROM users WHERE id = ?", [userId]);
+    if (neonAuth) {
+      await db.run('DELETE FROM neon_auth."user" WHERE id::text = ?', [userId]).catch((err) => console.error("Could not remove the Neon Auth account:", err));
+    }
+  }
+
+  const REPORT_REASONS = ["harassment", "threats", "hate", "sexual_content", "scam", "spam", "underage", "impersonation", "self_harm", "harmful_ai_reply", "other"];
+  const REPORT_TARGETS = ["member", "kite", "thread", "reply", "video_call", "story", "ai_reply"];
+
   // API routes
   app.get("/api/health", async (req, res) => {
     res.json({ status: "ok" });
@@ -310,11 +373,105 @@ async function startServer() {
   });
 
   app.get("/api/auth/me", requireAuth, async (req: any, res) => {
-    const user = (await db.get("SELECT id, username, email, facility, location, bio, is_admin, role, avatar_url FROM users WHERE id = ?", [req.userId])) as any;
+    const user = (await db.get("SELECT id, username, email, facility, location, bio, is_admin, role, avatar_url, adult_confirmed_at, terms_accepted_at FROM users WHERE id = ?", [req.userId])) as any;
     if (user) {
       user.role = user.role === 'user' && user.is_admin === 1 ? 'super_admin' : user.role;
+      user.agreements_needed = !user.adult_confirmed_at || !user.terms_accepted_at;
     }
     res.json({ user });
+  });
+
+  // The member confirms they are 18 or older and accepts the terms, privacy policy and community rules.
+  app.post("/api/me/agreements", requireAuth, async (req: any, res) => {
+    const { adult, terms } = req.body || {};
+    if (adult !== true || terms !== true) {
+      return res.status(400).json({ error: "You need to be 18 or older and accept the terms to use The Yard." });
+    }
+    await db.run(
+      "UPDATE users SET adult_confirmed_at = COALESCE(adult_confirmed_at, now()), terms_accepted_at = COALESCE(terms_accepted_at, now()) WHERE id = ?",
+      [req.userId],
+    );
+    const row = (await db.get("SELECT adult_confirmed_at, terms_accepted_at FROM users WHERE id = ?", [req.userId])) as any;
+    res.json({ success: true, ...row });
+  });
+
+  // Blocking: the two members stop seeing and reaching each other.
+  app.get("/api/blocks", requireAuth, async (req: any, res) => {
+    const rows = await db.all(
+      "SELECT b.blocked_id AS id, u.username AS name, b.created_at AS blocked_at FROM blocks b JOIN users u ON u.id = b.blocked_id WHERE b.blocker_id = ? ORDER BY b.created_at DESC",
+      [req.userId],
+    );
+    res.json(rows);
+  });
+
+  app.post("/api/blocks", requireAuth, async (req: any, res) => {
+    const { userId } = req.body || {};
+    if (typeof userId !== "string" || !userId) return res.status(400).json({ error: "Missing userId" });
+    if (userId === req.userId) return res.status(400).json({ error: "You cannot block yourself" });
+    if (!(await db.get("SELECT 1 FROM users WHERE id = ?", [userId]))) return res.status(404).json({ error: "Member not found" });
+    await blockMember(req.userId, userId);
+    res.json({ success: true, blocked: true });
+  });
+
+  app.delete("/api/blocks/:userId", requireAuth, async (req: any, res) => {
+    await db.run("DELETE FROM blocks WHERE blocker_id = ? AND blocked_id = ?", [req.userId, req.params.userId]);
+    res.json({ success: true, blocked: false });
+  });
+
+  // Reports go to the moderators' queue. The member can block the person in the same step.
+  app.post("/api/reports", requireAuth, async (req: any, res) => {
+    const { targetType, targetId, reportedUserId, reason, details, block } = req.body || {};
+    if (!REPORT_TARGETS.includes(targetType)) return res.status(400).json({ error: "Unknown report type" });
+    if (!REPORT_REASONS.includes(reason)) return res.status(400).json({ error: "Please pick a reason" });
+    if (details !== undefined && details !== null && typeof details !== "string") return res.status(400).json({ error: "Details must be text" });
+    const text = typeof details === "string" ? details.slice(0, 2000) : null;
+
+    // Work out who the report is about from the thing reported, never from the client alone.
+    let reported: string | null = null;
+    if (targetType === "member") {
+      if (typeof reportedUserId !== "string" || !(await db.get("SELECT 1 FROM users WHERE id = ?", [reportedUserId]))) {
+        return res.status(404).json({ error: "Member not found" });
+      }
+      reported = reportedUserId;
+    } else if (targetType === "kite") {
+      const kite = (await db.get("SELECT sender_id FROM kites WHERE id = ? AND receiver_id = ?", [targetId, req.userId])) as any;
+      if (!kite) return res.status(404).json({ error: "Message not found" });
+      reported = kite.sender_id;
+    } else if (targetType === "thread") {
+      const t = (await db.get("SELECT author_id FROM threads WHERE id = ?", [targetId])) as any;
+      if (!t) return res.status(404).json({ error: "Post not found" });
+      reported = t.author_id;
+    } else if (targetType === "reply") {
+      const r = (await db.get("SELECT author_id FROM replies WHERE id = ?", [targetId])) as any;
+      if (!r) return res.status(404).json({ error: "Reply not found" });
+      reported = r.author_id;
+    } else if (targetType === "story") {
+      const t = (await db.get("SELECT user_id FROM testimonials WHERE id = ?", [targetId])) as any;
+      if (!t) return res.status(404).json({ error: "Story not found" });
+      reported = t.user_id;
+    } else if (targetType === "video_call") {
+      const c = (await db.get("SELECT caller_id, receiver_id FROM video_calls WHERE id = ? AND (caller_id = ? OR receiver_id = ?)", [targetId, req.userId, req.userId])) as any;
+      if (!c) return res.status(404).json({ error: "Call not found" });
+      reported = c.caller_id === req.userId ? c.receiver_id : c.caller_id;
+    } else if (targetType === "ai_reply") {
+      if (!text) return res.status(400).json({ error: "Please include the AI reply you are reporting" });
+    }
+    if (reported === req.userId) return res.status(400).json({ error: "You cannot report yourself" });
+
+    const id = crypto.randomUUID();
+    await db.run(
+      "INSERT INTO reports (id, reporter_id, reported_user_id, target_type, target_id, reason, details) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [id, req.userId, reported, targetType, typeof targetId === "string" ? targetId : null, reason, text],
+    );
+    if (block === true && reported) await blockMember(req.userId, reported);
+    res.json({ success: true, id, blocked: block === true && !!reported });
+  });
+
+  // Self-service account deletion (required by Google Play). The body must say DELETE.
+  app.delete("/api/account", requireAuth, async (req: any, res) => {
+    if (req.body?.confirm !== "DELETE") return res.status(400).json({ error: 'Type DELETE to confirm.' });
+    await deleteMember(req.userId);
+    res.json({ success: true });
   });
 
   app.post("/api/auth/logout", requireAuth, async (req, res) => {
@@ -376,8 +533,9 @@ async function startServer() {
 
   app.get("/api/users", requireAuth, async (req: any, res) => {
     const users = (await db.all("SELECT id, username as name, facility as history, location, bio, is_mentor, hide_location, hide_history, is_admin, role, avatar_url, public_status, interests, looking_to_meet, age, gender, pronouns, looking_for, relationship_status, incarceration_details FROM users WHERE id != ?", [req.userId]));
+    const blocked = await blockedIds(req.userId);
     // Filter out hidden fields
-    const sanitizedUsers = users.map((u: any) => ({
+    const sanitizedUsers = users.filter((u: any) => !blocked.has(u.id)).map((u: any) => ({
       id: u.id,
       name: u.name,
       bio: u.bio,
@@ -454,13 +612,16 @@ async function startServer() {
     }
   });
 
-  app.post("/api/connections", requireAuth, async (req: any, res) => {
+  app.post("/api/connections", requireAuth, requireAgreements, async (req: any, res) => {
     const { receiverId } = req.body;
     if (!receiverId) {
       return res.status(400).json({ error: "receiverId is required" });
     }
     if (receiverId === req.userId) {
       return res.status(400).json({ error: "Cannot connect to yourself" });
+    }
+    if (await isBlockedBetween(req.userId, receiverId)) {
+      return res.status(403).json({ error: "You can't connect with this member." });
     }
     try {
       const id = crypto.randomUUID();
@@ -664,7 +825,8 @@ async function startServer() {
       FROM users 
       WHERE is_mentor = 1 AND id != ?
     `, [req.userId]));
-    res.json(mentors);
+    const blocked = await blockedIds(req.userId);
+    res.json(mentors.filter((m: any) => !blocked.has(m.id)));
   });
 
   // The six-step shared milestone track every new mentorship starts with.
@@ -709,7 +871,7 @@ async function startServer() {
     res.json(mentorships);
   });
 
-  app.post("/api/mentorships/request", requireAuth, async (req: any, res) => {
+  app.post("/api/mentorships/request", requireAuth, requireAgreements, async (req: any, res) => {
     const { mentorId, message, isAnonymous } = req.body || {};
     if (typeof mentorId !== "string" || !mentorId) return res.status(400).json({ error: "mentorId is required" });
     if (mentorId === req.userId) return res.status(400).json({ error: "You cannot mentor yourself" });
@@ -920,7 +1082,8 @@ async function startServer() {
       FROM users u
       LEFT JOIN mentorship_surveys s ON u.id = s.user_id
       WHERE u.id != ? AND (u.is_suspended = 0 OR u.is_suspended IS NULL)
-    `, [req.userId])) as any[];
+        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))
+    `, [req.userId, req.userId, req.userId])) as any[];
 
     const normalize = (str: string) => (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     const overlap = (mine: string[], theirs: string[]) => {
@@ -1110,10 +1273,11 @@ async function startServer() {
   const CALL_STATUSES = ['connected', 'completed', 'declined', 'missed'];
   const SIGNAL_TYPES = ['offer', 'answer', 'ice-candidate', 'hangup'];
 
-  app.post("/api/video-calls", requireAuth, async (req: any, res) => {
+  app.post("/api/video-calls", requireAuth, requireAgreements, async (req: any, res) => {
     const { receiverId } = req.body || {};
     if (typeof receiverId !== "string" || !receiverId) return res.status(400).json({ error: "Missing receiverId" });
     if (receiverId === req.userId) return res.status(400).json({ error: "You cannot call yourself" });
+    if (await isBlockedBetween(req.userId, receiverId)) return res.status(403).json({ error: "You can't call this member." });
     const receiver = await db.get("SELECT id FROM users WHERE id = ? AND (is_suspended = 0 OR is_suspended IS NULL)", [receiverId]);
     if (!receiver) return res.status(404).json({ error: "Member not found" });
 
@@ -1225,10 +1389,14 @@ async function startServer() {
     `, [req.userId, req.userId, req.userId, req.userId]));
     // A mentee who asked for an anonymous mentorship shows as "Anonymous Mentee" to that mentor.
     const anon = await anonymousMenteeIds(req.userId);
-    res.json(conversations.map((c: any) => (anon.has(c.other_user_id) ? { ...c, other_user_name: "Anonymous Mentee" } : c)));
+    const blocked = await blockedIds(req.userId);
+    res.json(conversations
+      .filter((c: any) => !blocked.has(c.other_user_id))
+      .map((c: any) => (anon.has(c.other_user_id) ? { ...c, other_user_name: "Anonymous Mentee" } : c)));
   });
 
   app.get("/api/kites/thread/:otherUserId", requireAuth, async (req: any, res) => {
+    if (await isBlockedBetween(req.userId, req.params.otherUserId)) return res.json([]);
     const messages = (await db.all(`
       SELECT k.*, u.username as sender_name
       FROM kites k
@@ -1259,11 +1427,16 @@ async function startServer() {
       ORDER BY k.timestamp DESC
     `, [req.userId]));
     const anon = await anonymousMenteeIds(req.userId);
-    res.json(kites.map((k: any) => (anon.has(k.sender_id) ? { ...k, from: "Anonymous Mentee" } : k)));
+    const blocked = await blockedIds(req.userId);
+    res.json(kites
+      .filter((k: any) => !blocked.has(k.sender_id))
+      .map((k: any) => (anon.has(k.sender_id) ? { ...k, from: "Anonymous Mentee" } : k)));
   });
 
-  app.post("/api/kites", requireAuth, async (req: any, res) => {
+  app.post("/api/kites", requireAuth, requireAgreements, async (req: any, res) => {
     const { receiverId, content } = req.body;
+    if (typeof receiverId !== "string" || !receiverId) return res.status(400).json({ error: "Missing receiverId" });
+    if (await isBlockedBetween(req.userId, receiverId)) return res.status(403).json({ error: "You can't send kites to this member." });
     // Kites from a mentee to the mentor they asked anonymously stay anonymous.
     const isAnonymous = !!(await db.get("SELECT 1 FROM mentorships WHERE mentor_id = ? AND mentee_id = ? AND is_anonymous = 1", [receiverId, req.userId]));
     const id = crypto.randomUUID();
@@ -1309,7 +1482,7 @@ async function startServer() {
     res.json(threads);
   });
 
-  app.post("/api/threads", requireAuth, async (req: any, res) => {
+  app.post("/api/threads", requireAuth, requireAgreements, async (req: any, res) => {
     const { title, content, category } = req.body;
     const id = crypto.randomUUID();
     (await db.run("INSERT INTO threads (id, author_id, title, content, category) VALUES (?, ?, ?, ?, ?)", [id, req.userId, title, content, category || 'general']));
@@ -1344,7 +1517,7 @@ async function startServer() {
     res.json({ success: true });
   });
 
-  app.post("/api/threads/:id/replies", requireAuth, async (req: any, res) => {
+  app.post("/api/threads/:id/replies", requireAuth, requireAgreements, async (req: any, res) => {
     const { content } = req.body;
     const id = crypto.randomUUID();
     (await db.run("INSERT INTO replies (id, thread_id, author_id, content) VALUES (?, ?, ?, ?)", [id, req.params.id, req.userId, content]));
@@ -1537,53 +1710,32 @@ async function startServer() {
   app.delete("/api/admin/users/:id", requireAuth, requireRole(['admin', 'super_admin']), async (req: any, res) => {
     if (req.params.id === req.userId) return res.status(400).json({ error: "Cannot delete yourself" });
     const userId = req.params.id;
-    
-    // Delete user's replies
-    (await db.run("DELETE FROM replies WHERE author_id = ?", [userId]));
-    
-    // Delete replies to user's threads
-    (await db.run("DELETE FROM replies WHERE thread_id IN (SELECT id FROM threads WHERE author_id = ?)", [userId]));
-    
-    // Delete user's threads
-    (await db.run("DELETE FROM threads WHERE author_id = ?", [userId]));
-    
-    // Delete user's documents, and their files in object storage
-    await removeStoredFiles("user_id = ?", [userId]);
-    (await db.run("DELETE FROM documents WHERE user_id = ?", [userId]));
-    
-    // Delete user's sessions
-    (await db.run("DELETE FROM sessions WHERE user_id = ?", [userId]));
-    
-    // Delete user's password resets
-    (await db.run("DELETE FROM password_resets WHERE user_id = ?", [userId]));
-    
-    // Delete user's parole officers
-    (await db.run("DELETE FROM parole_officers WHERE user_id = ?", [userId]));
-    
-    // Delete user's notifications
-    (await db.run("DELETE FROM notifications WHERE user_id = ?", [userId]));
-    
-    // Delete user's kites (messages)
-    (await db.run("DELETE FROM kites WHERE sender_id = ? OR receiver_id = ?", [userId, userId]));
-    
-    // Delete user's mentorships
-    (await db.run("DELETE FROM mentorships WHERE mentor_id = ? OR mentee_id = ?", [userId, userId]));
-    
-    // Delete user's jobs
-    (await db.run("DELETE FROM jobs WHERE posted_by = ?", [userId]));
-    
-    // Delete user's housing
-    (await db.run("DELETE FROM housing WHERE posted_by = ?", [userId]));
-    
-    // Finally, delete the user, and their Neon Auth account when sign-in runs there
-    (await db.run("DELETE FROM users WHERE id = ?", [userId]));
-    if (neonAuth) {
-      await db.run('DELETE FROM neon_auth."user" WHERE id::text = ?', [userId]).catch((err) => console.error("Could not remove the Neon Auth account:", err));
-    }
-    
+    await deleteMember(userId);
     // Log the action
     (await db.run("INSERT INTO moderation_logs (id, moderator_id, action, target_type, target_id) VALUES (?, ?, ?, ?, ?)", [crypto.randomUUID(), req.userId, 'delete_user', 'user', userId]));
-    
+    res.json({ success: true });
+  });
+
+  // Member reports, newest open ones first.
+  app.get("/api/admin/reports", requireAuth, requireRole(['moderator', 'admin', 'super_admin']), async (req: any, res) => {
+    const status = typeof req.query.status === "string" ? req.query.status : "open";
+    const rows = await db.all(`
+      SELECT r.*, ru.username AS reporter_name, tu.username AS reported_name
+      FROM reports r
+      LEFT JOIN users ru ON ru.id = r.reporter_id
+      LEFT JOIN users tu ON tu.id = r.reported_user_id
+      WHERE r.status = ?
+      ORDER BY r.created_at DESC
+      LIMIT 200`, [status]);
+    res.json(rows);
+  });
+
+  app.put("/api/admin/reports/:id", requireAuth, requireRole(['moderator', 'admin', 'super_admin']), async (req: any, res) => {
+    const { status } = req.body || {};
+    if (!["open", "reviewing", "actioned", "dismissed"].includes(status)) return res.status(400).json({ error: "Unknown status" });
+    const r = await db.run("UPDATE reports SET status = ? WHERE id = ?", [status, req.params.id]);
+    if (!r.changes) return res.status(404).json({ error: "Report not found" });
+    await db.run("INSERT INTO moderation_logs (id, moderator_id, action, target_type, target_id) VALUES (?, ?, ?, ?, ?)", [crypto.randomUUID(), req.userId, `report_${status}`, 'report', req.params.id]);
     res.json({ success: true });
   });
 
@@ -1621,7 +1773,7 @@ async function startServer() {
     res.json(stories.map((t) => ({ ...t, comments: comments.filter((c) => c.testimonial_id === t.id) })));
   });
 
-  app.post("/api/testimonials", requireAuth, async (req: any, res) => {
+  app.post("/api/testimonials", requireAuth, requireAgreements, async (req: any, res) => {
     const body = req.body || {};
     const content = typeof body.content === "string" ? body.content.trim() : "";
     if (!content) return res.status(400).json({ error: "Story narrative content is required" });
@@ -1666,7 +1818,7 @@ async function startServer() {
     res.json({ success: true, likes_count: row.likes_count, liked: true });
   });
 
-  app.post("/api/testimonials/:id/comments", requireAuth, async (req: any, res) => {
+  app.post("/api/testimonials/:id/comments", requireAuth, requireAgreements, async (req: any, res) => {
     const content = typeof req.body?.content === "string" ? req.body.content.trim() : "";
     if (!content) return res.status(400).json({ error: "Comment content is required" });
     if (content.length > 2000) return res.status(400).json({ error: "Comments can be at most 2,000 characters" });

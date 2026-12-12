@@ -28,6 +28,8 @@ import { motion, AnimatePresence } from 'motion/react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { AuthProvider, useAuth } from './AuthContext';
+import AgreementsGate from './components/AgreementsGate';
+import { LegalLinks } from './components/LegalPages';
 import Auth from './components/Auth';
 import { AppNotification } from './types';
 import { SpeedInsights } from '@vercel/speed-insights/react';
@@ -634,6 +636,8 @@ function MainApp() {
         />
       )}
 
+      <AgreementsGate />
+
       {/* Footer */}
       <footer className="max-w-[1380px] mx-auto px-4 md:px-10 mt-20 pb-12 pt-8 border-t border-[#D6CCC0] text-xs text-[#74695E] flex flex-col sm:flex-row items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -641,6 +645,7 @@ function MainApp() {
           <span>·</span>
           <span>If you are in crisis, please call 988 or visit the nearest emergency room.</span>
         </div>
+        <LegalLinks />
         <div className="flex flex-wrap items-center gap-5">
           <button
             type="button"

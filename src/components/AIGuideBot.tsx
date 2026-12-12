@@ -20,6 +20,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import Markdown from 'react-markdown';
 import { useAuth } from '../AuthContext';
 import { geminiService, AIChatMessage } from '../services/geminiService';
+import SafetyActions from './SafetyActions';
 
 interface SuggestedNav {
   tab: string;
@@ -219,6 +220,12 @@ export default function AIGuideBot({
               ) : (
                 <div className="prose prose-sm max-w-none prose-headings:font-serif prose-headings:text-[#261F1A] prose-p:text-[#3D342C] prose-strong:text-[#261F1A] prose-li:text-[#3D342C] prose-a:text-[#984B27]">
                   <Markdown>{msg.text}</Markdown>
+                </div>
+              )}
+
+              {!isUser && (
+                <div className="mt-2 flex justify-end">
+                  <SafetyActions targetType="ai_reply" quotedText={msg.text} variant="link" />
                 </div>
               )}
 

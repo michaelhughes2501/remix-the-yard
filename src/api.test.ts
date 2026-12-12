@@ -60,6 +60,13 @@ test("every module works on Postgres", async () => {
   const login = await ok("POST", "/api/auth/login", undefined, { username: "alex", password: "password-1" });
   const A = login.token as string;
   const B = b.token as string;
+  // Contact and posting need 18+ and the terms on record.
+  assert.equal((await ok("GET", "/api/auth/me", A)).user.agreements_needed, true);
+  assert.equal((await call("POST", "/api/connections", A, { receiverId: b.user.id })).data.code, "agreements_required");
+  assert.equal((await call("POST", "/api/me/agreements", A, { adult: true, terms: false })).status, 400);
+  await ok("POST", "/api/me/agreements", A, { adult: true, terms: true });
+  await ok("POST", "/api/me/agreements", B, { adult: true, terms: true });
+  assert.equal((await ok("GET", "/api/auth/me", A)).user.agreements_needed, false);
   assert.equal((await ok("GET", "/api/auth/me", A)).user.username, "alex");
   assert.equal((await call("GET", "/api/auth/me", "nope")).status, 401);
 

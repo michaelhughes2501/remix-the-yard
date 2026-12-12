@@ -26,6 +26,12 @@ npm run build   # Outputs to dist/
 npm run start   # Serves dist/ via Express
 ```
 
+### Docker
+```bash
+docker compose up --build   # Postgres + migrations + app (API and built SPA) on :3000
+```
+The image runs `server.ts` with `NODE_ENV=production`, so it needs `DATABASE_URL` (Compose sets it).
+
 ## Project Structure
 
 ```
@@ -80,7 +86,7 @@ APP_URL=                   # Base URL (used for OAuth callbacks, optional)
 
 ## Known Limitations
 - Passwords are hashed with Node's built-in `crypto.scryptSync` (per-user random salt, `salt:hash` hex format, `crypto.timingSafeEqual` on verify) — see `hashPassword`/`verifyPassword` in `server.ts`. Not plaintext; this doc previously said otherwise.
-- No formal migration system — schema changes via ALTER TABLE in server.ts startup
+- Schema changes go in new numbered files under `migrations/` (`npm run migrate`, re-runnable).
 - Tests: `npm test` (node:test against PGlite; `src/older-features.test.ts` covers the features carried over from the older app)
 - Firebase is optional: with `VITE_FIREBASE_API_KEY` set it provides the Google sign-in popup for the Workspace, Calendar and Progress exports, and Studio settings sync in Firestore. Without it those features stay off; the app's own data is in Postgres. `package.json` overrides `@grpc/grpc-js` (pulled in by Firestore's Node build) to a patched 1.14.x.
 

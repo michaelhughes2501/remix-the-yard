@@ -5,6 +5,7 @@ import { useAuth } from '../AuthContext';
 import { User, Testimonial, Job, Housing, MentorshipSurvey, MentorshipMatch } from '../types';
 import { calculateRelevanceScore } from '../utils/searchUtils';
 import MentorshipSurveyModal from './MentorshipSurveyModal';
+import SafetyActions from './SafetyActions';
 
 export interface ActivityItem {
   id: string;
@@ -1933,6 +1934,13 @@ export default function TheYard() {
                 <span className="text-xs uppercase tracking-widest font-bold font-mono">
                   {isConnected ? '✓ Linked Connection' : 'Not Connected'}
                 </span>
+                <SafetyActions
+                  targetType="member"
+                  reportedUserId={user.id}
+                  userName={user.name}
+                  className="ml-auto p-1.5"
+                  onBlocked={(id) => setUsers((prev) => prev.filter((u) => u.id !== id))}
+                />
               </div>
             </motion.div>
           );

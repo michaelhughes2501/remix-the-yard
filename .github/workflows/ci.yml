@@ -12,7 +12,41 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
       - run: npm ci
       - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  migrations:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:16-alpine
+        env: {POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: app}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U app" --health-interval 5s --health-retries 20
+    env:
+      DATABASE_URL_UNPOOLED: postgres://app:app@localhost:5432/app
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - name: Apply migrations twice (must be re-runnable)
+        run: npm run migrate && npm run migrate
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Compose stack serves HTTP 200
+        run: |
+          docker compose up -d --build
+          for i in $(seq 60); do curl -fsS -o /dev/null http://localhost:3000/ && break; sleep 2; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/auth/me)" = 401
+          docker compose down -v

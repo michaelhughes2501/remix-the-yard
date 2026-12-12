@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">The Yard</string>
+    <string name="title_activity_main">The Yard</string>
+    <string name="package_name">com.feloniousapps.theyard</string>
+    <string name="custom_url_scheme">com.feloniousapps.theyard</string>
+</resources>

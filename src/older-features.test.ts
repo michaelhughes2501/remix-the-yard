@@ -59,6 +59,7 @@ let A: Member, B: Member, C: Member;
 
 async function member(username: string, extra: Record<string, unknown> = {}): Promise<Member> {
   const r = await ok("POST", "/api/auth/register", undefined, { username, email: `${username}@example.com`, password: `pw-${username}-1`, ...extra });
+  await ok("POST", "/api/me/agreements", r.token, { adult: true, terms: true });
   return { token: r.token, id: r.user.id };
 }
 

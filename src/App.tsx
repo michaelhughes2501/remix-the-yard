@@ -22,12 +22,19 @@ import {
   Sun,
   Moon,
   ChevronRight,
-  Sparkles
+  Sparkles,
+  CalendarHeart,
+  Footprints,
+  Smile,
+  ClipboardCheck,
+  Award
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { AuthProvider, useAuth } from './AuthContext';
+import AgreementsGate from './components/AgreementsGate';
+import { LegalLinks } from './components/LegalPages';
 import Auth from './components/Auth';
 import { AppNotification } from './types';
 import { SpeedInsights } from '@vercel/speed-insights/react';
@@ -56,6 +63,12 @@ import QuickActions from './components/QuickActions';
 const MentalHealthSupport = lazy(() => import('./components/MentalHealthSupport'));
 const EventCalendar = lazy(() => import('./components/EventCalendar'));
 const ProgressTracker = lazy(() => import('./components/ProgressTracker'));
+// Tools carried over from Google AI Connect
+const DailyCheckIn = lazy(() => import('./components/DailyCheckIn'));
+const ParoleTools = lazy(() => import('./components/ParoleTools'));
+const SafeWalk = lazy(() => import('./components/SafeWalk'));
+const Meetups = lazy(() => import('./components/Meetups'));
+const Achievements = lazy(() => import('./components/Achievements'));
 import AIGuideBot from './components/AIGuideBot';
 
 type Tab =
@@ -77,6 +90,11 @@ type Tab =
   | 'mental-health'
   | 'calendar'
   | 'progress'
+  | 'checkin'
+  | 'parole'
+  | 'safe-walk'
+  | 'meetups'
+  | 'achievements'
   | 'studio';
 
 function MainApp() {
@@ -168,15 +186,20 @@ function MainApp() {
     { id: 'ai-guide', name: 'AI Guide', icon: Sparkles },
     { id: 'yard', name: 'The Yard', icon: Users },
     { id: 'mentorship', name: 'Mentorship', icon: ShieldCheck },
+    { id: 'meetups', name: 'Meetups', icon: CalendarHeart },
+    { id: 'safe-walk', name: 'Safe Walk', icon: Footprints },
     { id: 'kites', name: 'Kites', icon: Send },
     { id: 'resources', name: 'Resources', icon: ShieldCheck },
     { id: 'forum', name: 'Forum', icon: MessageSquare },
     { id: 'opportunities', name: 'Opportunities', icon: Briefcase },
     { id: 'tools', name: 'Legal Tools', icon: Scale },
     { id: 'mental-health', name: 'Wellness', icon: HeartPulse },
+    { id: 'checkin', name: 'Daily Check-In', icon: Smile },
+    { id: 'parole', name: 'Parole & Testing', icon: ClipboardCheck },
     { id: 'workspace', name: 'Workspace', icon: Globe },
     { id: 'cases', name: 'Case Tracker', icon: Scale },
     { id: 'progress', name: 'Progress Tracker', icon: TrendingUp },
+    { id: 'achievements', name: 'Achievements', icon: Award },
     { id: 'calendar', name: 'Calendar', icon: Calendar },
     { id: 'vault', name: 'The Vault', icon: Archive },
     { id: 'help', name: 'Help Center', icon: HelpCircle }
@@ -244,6 +267,16 @@ function MainApp() {
         return <EventCalendar />;
       case 'progress':
         return <ProgressTracker />;
+      case 'checkin':
+        return <DailyCheckIn onNavigate={(tab) => setActiveTab(tab as Tab)} />;
+      case 'parole':
+        return <ParoleTools />;
+      case 'safe-walk':
+        return <SafeWalk />;
+      case 'meetups':
+        return <Meetups onOpenSafeWalk={() => setActiveTab('safe-walk')} />;
+      case 'achievements':
+        return <Achievements onNavigateToTab={(tab) => setActiveTab(tab as Tab)} />;
       case 'tools':
         return <Tools />;
       case 'cases':
@@ -634,6 +667,8 @@ function MainApp() {
         />
       )}
 
+      <AgreementsGate />
+
       {/* Footer */}
       <footer className="max-w-[1380px] mx-auto px-4 md:px-10 mt-20 pb-12 pt-8 border-t border-[#D6CCC0] text-xs text-[#74695E] flex flex-col sm:flex-row items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -641,6 +676,7 @@ function MainApp() {
           <span>·</span>
           <span>If you are in crisis, please call 988 or visit the nearest emergency room.</span>
         </div>
+        <LegalLinks />
         <div className="flex flex-wrap items-center gap-5">
           <button
             type="button"

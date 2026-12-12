@@ -3,6 +3,7 @@ import { Send, MessageSquare, ArrowLeft, User as UserIcon, Search, Check, CheckC
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../AuthContext';
 import { Conversation, ThreadMessage, User } from '../types';
+import SafetyActions from './SafetyActions';
 
 /**
  * Helper component that renders message text with interactive tooltips on slang terms
@@ -533,6 +534,18 @@ export default function Kites({ onNavigate }: { onNavigate?: (tab: any) => void 
                       >
                         <ExternalLink size={14} />
                       </button>
+                      {activeThread && (
+                        <SafetyActions
+                          targetType="member"
+                          reportedUserId={activeThread}
+                          userName={activePeerName}
+                          className="p-1.5"
+                          onBlocked={() => {
+                            setActiveThread(null);
+                            fetchConversations();
+                          }}
+                        />
+                      )}
                     </div>
                     <span className="text-[10px] uppercase tracking-widest opacity-40 flex items-center gap-1">
                       <div className="w-1.5 h-1.5 rounded-full bg-green-500" /> End-to-End Private{' '}

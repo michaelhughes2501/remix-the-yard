@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../AuthContext';
 import { User } from '../types';
+import SafetyAndAccount from './SafetyAndAccount';
 import { 
   UserCircle, MapPin, Building, Shield, EyeOff, Save, Camera, Upload, X, Loader2,
   CheckCircle2, AlertCircle, Plus, Trash2, ArrowRight, ClipboardCheck, Briefcase, 
@@ -1018,6 +1019,8 @@ export default function Profile() {
           </div>
         )}
       </div>
+
+      <SafetyAndAccount />
     </div>
   );
 }

@@ -105,3 +105,20 @@ The data lives in Postgres on Neon, in the **The_yard** project. The schema is e
 - **Sign-in (Neon Auth):** set `NEON_AUTH_BASE_URL` on the server and `VITE_NEON_AUTH_URL` for the browser build (both the project's Neon Auth URL). Members sign up and sign in with their email; the server checks each request's Neon Auth token (`src/neon-auth.ts`) and creates the member's row on their first visit. Add the site's address under Neon Auth's trusted domains before going live; `localhost` is allowed already. Without these settings, the older username and password sign-in still works for local runs.
 - **Files (Neon Object Storage):** set `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` and `STORAGE_BUCKET` (`uploads`). Uploaded documents and profile photos then go to the bucket (`src/storage.ts`) instead of the database. Get the values from Neon Console > Connect > Storage.
 - **Local runs and tests:** without `DATABASE_URL`, the server uses PGlite, a Postgres that lives in memory, so nothing needs installing. Data is lost on restart. `npm test` runs every API module against it.
+
+## Release readiness
+
+| Check | Status |
+|---|---|
+| Shared authentication and permissions | ✅ Live: signed out and forged tokens 401, wrong password 401, member on admin routes 403, AI tool routes require sign-in. |
+| Database migrations applied and tested | ✅ `npm run migrate` builds 27 tables on a fresh Postgres 16 and re-runs with no changes; each `migrations/*.sql` re-applies cleanly. |
+| AI gateway and provider fallback | ✅ Without `GEMINI_API_KEY`: `/api/chat` answers with its built-in reply, `/api/ai/*` return 503 "not set up". `/api/chat` used a retired model name (`gemini-1.5-flash`) and put the key in the URL; it now uses `GEMINI_MODEL` and sends the key in a header. |
+| Agent tool permissions | ✅ The Gemini tools are server-side only, behind `requireAuth` and the AI rate limiter. |
+| Project-specific workflows | ✅ `npm test`: 17/17 (PGlite). |
+| Required CI checks | ✅ locally — `ci.yml` now runs typecheck, tests, build, migrations twice and the Compose stack. GitHub Actions can't start while the account is billing-locked. |
+| Security and dependency scans | ✅ `npm audit`: 0 vulnerabilities. |
+| Docker images build | ✅ The image used to serve only `vite preview` (no API). It now runs `server.ts` with the built SPA; `docker compose up` (Postgres + migrate + app) returns 200 on `/` and registers a member. |
+| Backups and restoration | ➖ Neon point-in-time restore / branches; not exercised from here. |
+| Production deployment health checks | ➖ Not checked from this sandbox. |
+| No unresolved critical/high defects | ✅ None open after the fixes above. |
+| Documentation | ✅ README, CLAUDE.md (Docker, migrations). |

@@ -8,7 +8,8 @@ export default function AdminDashboard() {
   const [users, setUsers] = useState<any[]>([]);
   const [flaggedContent, setFlaggedContent] = useState<{threads: any[], replies: any[]}>({ threads: [], replies: [] });
   const [logs, setLogs] = useState<any[]>([]);
-  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'flagged' | 'logs'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'flagged' | 'reports' | 'logs'>('overview');
+  const [reports, setReports] = useState<any[]>([]);
 
   const currentUserRole = user?.role === 'user' && user?.is_admin === 1 ? 'super_admin' : (user?.role || 'user');
 
@@ -34,6 +35,8 @@ export default function AdminDashboard() {
           if (data && Array.isArray(data.threads)) setFlaggedContent(data);
         })
         .catch(console.error);
+    } else if (activeTab === 'reports') {
+      loadReports();
     } else if (activeTab === 'logs') {
       fetch('/api/admin/logs', { headers: { Authorization: `Bearer ${token}` } })
         .then(res => res.json())
@@ -43,6 +46,22 @@ export default function AdminDashboard() {
         .catch(console.error);
     }
   }, [activeTab, token]);
+
+  function loadReports() {
+    fetch('/api/admin/reports?status=open', { headers: { Authorization: `Bearer ${token}` } })
+      .then(res => res.json())
+      .then(data => { if (Array.isArray(data)) setReports(data); })
+      .catch(console.error);
+  }
+
+  const setReportStatus = async (id: string, status: 'actioned' | 'dismissed') => {
+    await fetch(`/api/admin/reports/${id}`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    }).catch(console.error);
+    loadReports();
+  };
 
   const deleteUser = async (id: string) => {
     if (!window.confirm('Are you sure you want to delete this user? This cannot be undone.')) return;
@@ -186,6 +205,15 @@ export default function AdminDashboard() {
               {flaggedContent.threads.length + flaggedContent.replies.length}
             </span>
           )}
+        </button>
+        <button
+          onClick={() => setActiveTab('reports')}
+          className={`px-8 py-4 text-xs uppercase tracking-widest font-bold transition-colors flex items-center gap-2 ${
+            activeTab === 'reports' ? 'bg-[#141414] text-[#E4E3E0]' : 'hover:bg-[#141414]/5'
+          }`}
+        >
+          Member Reports
+          {reports.length > 0 && <span className="bg-red-600 text-white text-[10px] px-2 py-0.5 rounded-full">{reports.length}</span>}
         </button>
         <button
           onClick={() => setActiveTab('logs')}
@@ -379,6 +407,40 @@ export default function AdminDashboard() {
                 </div>
               ))}
             </>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'reports' && (
+        <div className="space-y-4">
+          <div>
+            <h3 className="text-2xl font-serif italic flex items-center gap-2"><Flag className="text-red-600" size={24} /> Member Reports</h3>
+            <p className="text-sm opacity-60 mt-1">Reports about members, kites, posts, calls and AI replies. Child safety reports come first.</p>
+          </div>
+          {reports.length === 0 ? (
+            <div className="bg-white border border-[#141414] p-12 text-center opacity-60 font-serif italic">No open reports.</div>
+          ) : (
+            [...reports]
+              .sort((a, b) => Number(b.reason === 'underage') - Number(a.reason === 'underage'))
+              .map(r => (
+                <div key={r.id} className="bg-white border border-[#141414] p-6 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2 text-[10px] uppercase tracking-widest font-bold">
+                    <span className={r.reason === 'underage' ? 'bg-red-600 text-white px-2 py-1' : 'bg-red-100 text-red-800 px-2 py-1'}>{String(r.reason).replace(/_/g, ' ')}</span>
+                    <span className="bg-[#141414]/10 px-2 py-1">{String(r.target_type).replace(/_/g, ' ')}</span>
+                    <span className="opacity-60 normal-case tracking-normal font-normal">{new Date(r.created_at).toLocaleString()}</span>
+                  </div>
+                  <p className="text-sm">
+                    <strong>About:</strong> {r.reported_name || (r.target_type === 'ai_reply' ? 'AI reply' : 'Deleted member')}
+                    {' · '}<strong>From:</strong> {r.reporter_name || 'Deleted member'}
+                  </p>
+                  {r.details && <p className="text-sm whitespace-pre-wrap bg-[#141414]/5 p-3">{r.details}</p>}
+                  <div className="flex flex-wrap gap-3">
+                    <button onClick={() => setReportStatus(r.id, 'actioned')} className="px-4 py-2 bg-[#141414] text-[#E4E3E0] text-xs uppercase tracking-widest font-bold flex items-center gap-1.5 cursor-pointer"><CheckCircle size={14} /> Mark handled</button>
+                    <button onClick={() => setReportStatus(r.id, 'dismissed')} className="px-4 py-2 border border-[#141414] text-xs uppercase tracking-widest font-bold cursor-pointer">Dismiss</button>
+                  </div>
+                  <p className="text-xs opacity-60">To suspend or delete the member, use Manage Users.</p>
+                </div>
+              ))
           )}
         </div>
       )}

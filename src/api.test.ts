@@ -60,6 +60,13 @@ test("every module works on Postgres", async () => {
   const login = await ok("POST", "/api/auth/login", undefined, { username: "alex", password: "password-1" });
   const A = login.token as string;
   const B = b.token as string;
+  // Contact and posting need 18+ and the terms on record.
+  assert.equal((await ok("GET", "/api/auth/me", A)).user.agreements_needed, true);
+  assert.equal((await call("POST", "/api/connections", A, { receiverId: b.user.id })).data.code, "agreements_required");
+  assert.equal((await call("POST", "/api/me/agreements", A, { adult: true, terms: false })).status, 400);
+  await ok("POST", "/api/me/agreements", A, { adult: true, terms: true });
+  await ok("POST", "/api/me/agreements", B, { adult: true, terms: true });
+  assert.equal((await ok("GET", "/api/auth/me", A)).user.agreements_needed, false);
   assert.equal((await ok("GET", "/api/auth/me", A)).user.username, "alex");
   assert.equal((await call("GET", "/api/auth/me", "nope")).status, 401);
 
@@ -160,4 +167,17 @@ test("every module works on Postgres", async () => {
   assert.equal((await call("POST", "/api/auth/reset-password", undefined, { token: "bad", newPassword: "password-9" })).status, 400);
   await ok("POST", "/api/auth/logout", A);
   assert.equal((await call("GET", "/api/auth/me", A)).status, 401);
+});
+
+test("the Android app's origin gets CORS headers and other sites don't", async () => {
+  const pre = await fetch(`${base}/api/auth/me`, {
+    method: "OPTIONS",
+    headers: { origin: "https://localhost", "access-control-request-method": "GET", "access-control-request-headers": "authorization" },
+  });
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get("access-control-allow-origin"), "https://localhost");
+  assert.match(pre.headers.get("access-control-allow-headers") || "", /Authorization/);
+  assert.equal(pre.headers.get("access-control-allow-credentials"), null);
+  const other = await fetch(`${base}/api/health`, { headers: { origin: "https://evil.example" } });
+  assert.equal(other.headers.get("access-control-allow-origin"), null);
 });

@@ -1,3 +1,4 @@
+import Cellies from './Cellies';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../AuthContext';
 import { User } from '../types';
@@ -1019,6 +1020,8 @@ export default function Profile() {
           </div>
         )}
       </div>
+
+      <Cellies />
 
       <SafetyAndAccount />
     </div>

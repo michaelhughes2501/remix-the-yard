@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../AuthContext';
 import { Scale, Plus, Search, Calendar, FileText, Trash2, Edit2, Save, X, ExternalLink } from 'lucide-react';
+import CourtDates from './CourtDates';
 import { isGoogleConnected, sendGmailMessage, addGoogleCalendarEvent } from '../services/googleWorkspace.ts';
 
 interface LegalCase {
@@ -391,6 +392,8 @@ The Yard Team`;
           ))
         )}
       </div>
+
+      <CourtDates cases={cases.map((c) => ({ id: c.id, case_number: c.case_number, court: c.court }))} />
     </div>
   );
 }

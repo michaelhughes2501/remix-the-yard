@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../AuthContext';
 import { Conversation, ThreadMessage, User } from '../types';
 import SafetyActions from './SafetyActions';
+import { looksLikeScam, SCAM_WARNING } from '../lib/message-safety';
 
 /**
  * Helper component that renders message text with interactive tooltips on slang terms
@@ -618,6 +619,14 @@ export default function Kites({ onNavigate }: { onNavigate?: (tab: any) => void 
                               <SlangAwareText text={msg.content} useSlang={useSlang} isMe={isMe} />
                             </p>
                           </div>
+                          {!isMe && looksLikeScam(msg.content) && (
+                            <p
+                              role="note"
+                              className="max-w-[85%] sm:max-w-[70%] mt-1.5 text-xs leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
+                            >
+                              {SCAM_WARNING}
+                            </p>
+                          )}
                           <div
                             className={`flex items-center gap-2 mt-1.5 opacity-40 ${
                               isMe ? 'flex-row-reverse' : 'flex-row'

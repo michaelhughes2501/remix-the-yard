@@ -160,37 +160,21 @@ export default function ProgressTracker() {
     // 1. Fetch count of wellness journals to award streaks & credit
     fetchJournals();
 
-    // Helper to get relative past date in YYYY-MM-DD
-    const getPastDateStr = (daysAgo: number) => {
-      const d = new Date();
-      d.setDate(d.getDate() - daysAgo);
-      return d.toISOString().split('T')[0];
-    };
-
     // 2. Fetch milestones list
     const storageKey = `yard_progress_milestones_${user?.id}`;
     const stored = localStorage.getItem(storageKey);
     if (stored) {
       try {
         const parsed = JSON.parse(stored) as Milestone[];
-        // Upgrade existing completed milestones that lack a completedAt property with a mock past date
-        const upgraded = parsed.map((m, idx) => {
-          if (m.isCompleted && !m.completedAt) {
-            return {
-              ...m,
-              completedAt: getPastDateStr((idx % 15) + 2) // distribute over the last couple weeks
-            };
-          }
-          return m;
-        });
-        setMilestones(upgraded);
+        // Drop the old demo-history milestones; keep only the member's own.
+        setMilestones(parsed.filter(m => !m.id.startsWith('hist-')));
       } catch (err) {
         console.error(err);
       }
     } else {
-      // Default strategic road map for re-entry with seeded historical milestones
+      // Starter road map: suggested first steps, all incomplete until the member does them
       const defaultRoadmap: Milestone[] = [
-        { id: '1', title: 'Schedule official parole check-in', category: 'legal', difficulty: 'beginner', isCompleted: true, xpValue: 100, completedAt: getPastDateStr(10) },
+        { id: '1', title: 'Schedule official parole check-in', category: 'legal', difficulty: 'beginner', isCompleted: false, xpValue: 100 },
         { id: '2', title: 'Assemble legal identification (Gov ID/DL or SSN card)', category: 'legal', difficulty: 'beginner', isCompleted: false, xpValue: 150 },
         { id: '3', title: 'Log first daily mental checklist in Wellness journal', category: 'health', difficulty: 'beginner', isCompleted: false, xpValue: 100 },
         { id: '4', title: 'Formally request and secure a support/transition mentor', category: 'social', difficulty: 'intermediate', isCompleted: false, xpValue: 150 },
@@ -198,9 +182,6 @@ export default function ProgressTracker() {
         { id: '6', title: 'Research and apply to 3 certified housing resources', category: 'housing', difficulty: 'intermediate', isCompleted: false, xpValue: 200 },
         { id: '7', title: 'Commit to weekly group mentorship talks or class peer groups', category: 'social', difficulty: 'advanced', isCompleted: false, xpValue: 250 },
         { id: '8', title: 'Secure a full career/job internship connection', category: 'career', difficulty: 'advanced', isCompleted: false, xpValue: 300 },
-        { id: 'hist-1', title: 'Obtain transitional clothing grant voucher', category: 'social', difficulty: 'beginner', isCompleted: true, xpValue: 100, completedAt: getPastDateStr(24) },
-        { id: 'hist-2', title: 'Attend initial county health services seminar', category: 'health', difficulty: 'beginner', isCompleted: true, xpValue: 120, completedAt: getPastDateStr(18) },
-        { id: 'hist-3', title: 'Complete digital literacy orientation checklist', category: 'career', difficulty: 'beginner', isCompleted: true, xpValue: 80, completedAt: getPastDateStr(5) }
       ];
       localStorage.setItem(storageKey, JSON.stringify(defaultRoadmap));
       setMilestones(defaultRoadmap);
@@ -293,7 +274,6 @@ export default function ProgressTracker() {
 
   // Recharts interactive settings & datasets for past 30 days
   const [chartViewMode, setChartViewMode] = useState<'daily' | 'weekly'>('daily');
-  const [dataMode, setDataMode] = useState<'personal' | 'community'>('personal');
   const [exportingToDocs, setExportingToDocs] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
 
@@ -468,18 +448,6 @@ export default function ProgressTracker() {
         }
       }
     });
-
-    if (dataMode === 'community') {
-      // Mock community data aggregated
-      dailyBuckets.forEach((b, idx) => {
-        const base = 420;
-        const trend = Math.floor(Math.sin(idx / 2) * 100);
-        const noise = (idx * 17) % 50;
-        b.count = base + trend + noise + (b.count * 15);
-        b.xp = b.count * 80;
-        b.milestonesList = ['Aggregated community milestones'];
-      });
-    }
 
     if (chartViewMode === 'daily') {
       return dailyBuckets;
@@ -862,30 +830,8 @@ export default function ProgressTracker() {
             <p className="text-[10px] font-mono text-neutral-500 uppercase tracking-wider">Tracks milestones checked off and effort milestones built over the past 30 days</p>
           </div>
           
-          {/* Controls to toggle Daily / Weekly and Personal / Community */}
+          {/* Controls to toggle Daily / Weekly (personal progress only; no community aggregate exists yet) */}
           <div className="flex flex-col sm:flex-row gap-2">
-            <div className="flex gap-1 bg-neutral-100 p-0.5 border border-[#141414]/10 rounded-sm">
-              <button
-                onClick={() => setDataMode('personal')}
-                className={`px-3 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all rounded-sm cursor-pointer ${
-                  dataMode === 'personal'
-                    ? 'bg-[#141414] text-white'
-                    : 'text-neutral-500 hover:text-[#141414]'
-                }`}
-              >
-                Personal
-              </button>
-              <button
-                onClick={() => setDataMode('community')}
-                className={`px-3 py-1.5 text-[9px] font-bold uppercase tracking-widest transition-all rounded-sm cursor-pointer flex gap-1 items-center ${
-                  dataMode === 'community'
-                    ? 'bg-amber-500 text-white'
-                    : 'text-neutral-500 hover:text-[#141414]'
-                }`}
-              >
-                <Users size={12} /> Community
-              </button>
-            </div>
             <div className="flex gap-1 bg-neutral-100 p-0.5 border border-[#141414]/10 rounded-sm">
               <button
                 onClick={() => setChartViewMode('daily')}

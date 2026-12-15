@@ -90,41 +90,8 @@ export default function EventCalendar() {
         if (stored) {
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed)) {
-            fetchedEvents.push(...parsed);
+            fetchedEvents.push(...parsed.filter((ev: any) => !String(ev.id).startsWith('seed-')));
           }
-        } else {
-          // Setup starter seeds if empty
-          const seedEvents: CalendarEvent[] = [
-            {
-              id: 'seed-1',
-              title: 'Weekly Parole Check-in',
-              date: new Date(Date.now() + 86400000 * 2).toISOString().split('T')[0], // 2 days from now
-              time: '14:00',
-              category: 'parole',
-              description: 'Routine status consultation with Assigned Parole Officer.',
-              address: 'Downtown Parole Administration Complex'
-            },
-            {
-              id: 'seed-2',
-              title: 'Career interview - Workforce1',
-              date: new Date(Date.now() + 86400000 * 5).toISOString().split('T')[0], // 5 days from now
-              time: '10:30',
-              category: 'career',
-              description: 'Introductory mentorship check-in for advanced plumbing courses.',
-              address: 'Workforce1 Development Center, Brooklyn'
-            },
-            {
-              id: 'seed-3',
-              title: 'Re-entry Group Counseling session',
-              date: new Date(Date.now() - 86400000).toISOString().split('T')[0], // Yesterday
-              time: '18:00',
-              category: 'wellness',
-              description: 'Support network check-in focusing on transitional skills.',
-              address: 'Central Community Hall'
-            }
-          ];
-          localStorage.setItem(`yard_calendar_events_${user?.id}`, JSON.stringify(seedEvents));
-          fetchedEvents.push(...seedEvents);
         }
       } catch (err) {
         console.error('Error parsing stored events:', err);

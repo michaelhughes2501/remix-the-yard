@@ -95,12 +95,8 @@ export default function Auth() {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Failed to process request');
-        setSuccessMsg(data.message + (data._devToken ? ` (Dev Token: ${data._devToken})` : ''));
-        // Optionally switch to reset view immediately for dev convenience
-        if (data._devToken) {
-          setResetToken(data._devToken);
-          setView('reset');
-        }
+        setSuccessMsg(data.message);
+        setView('reset');
       }
       else if (view === 'reset') {
         const res = await fetch('/api/auth/reset-password', {

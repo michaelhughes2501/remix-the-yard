@@ -21,6 +21,29 @@ inside the phone from `https://localhost`. It calls the live API at
 3. Put the upload key in `android/`: the keystore file and `keystore.properties`
    (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Both are
    git-ignored; never commit them, and back them up somewhere safe.
+   No keystore yet? Generate one on your PC (JDK 21's keytool), from `android/`:
+
+   ```bat
+   keytool -genkeypair -v -keystore upload-keystore.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
+   ```
+
+   Then create `android/keystore.properties`:
+
+   ```properties
+   storeFile=upload-keystore.jks
+   storePassword=<the password you just set>
+   keyAlias=upload
+   keyPassword=<same or the key password you set>
+   ```
+
+   Back up the .jks and passwords outside the repo (password manager + a
+   second copy). Losing them means asking Google to reset the upload key.
+4. Google Maps key: in Google Cloud Console > APIs & Services > Credentials,
+   open the Maps browser key and set Application restrictions to HTTP
+   referrers with both `https://remix-the-yard.onrender.com/*` and
+   `https://localhost/*` (the app's origin). API restrictions: Maps
+   JavaScript API + Places API only. Without the localhost referrer the
+   in-app map shows its "not available" state instead of live results.
 
 ## Build the signed bundle
 
@@ -44,6 +67,14 @@ npx @capacitor/assets generate --android --iconBackgroundColor '#1B1B1B' --splas
 
 ## Known limits in the app
 
-- The service map uses a Google Maps key restricted to the website's address. In
-  the app the map falls back to its built-in list until the key also allows the app.
+- The service map needs the Maps key to allow `https://localhost/*` (step 4
+  above). Until then the app shows an honest "map not available" state — no
+  demo providers are ever shown as real results.
 - The installable-website service worker is off in the app (Capacitor serves the files).
+
+## Device test before upload
+
+Install the release build (or `npx cap run android` for a debug pass) and check:
+sign-in (Neon Auth from `https://localhost`), report/block a member, account
+deletion path, Safe Walk location prompt, service map live results, and
+password reset from the sign-in screen.

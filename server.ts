@@ -9,6 +9,7 @@ import { fileURLToPath } from "url";
 import { createDb, isUniqueViolation } from "./src/db.ts";
 import { neonAuthConfig, createTokenVerifier, baseUsername, type NeonAuthClaims } from "./src/neon-auth.ts";
 import { createStorage, splitDataUrl } from "./src/storage.ts";
+import { emailConfig, sendPasswordResetEmail } from "./src/email.ts";
 import { registerReentryTools } from "./src/reentry-tools.ts";
 import { registerFelonappFeatures } from "./src/felonapp-features.ts";
 import crypto from "crypto";
@@ -513,10 +514,18 @@ async function startServer() {
       
       (await db.run("INSERT INTO password_resets (token, user_id, expires_at) VALUES (?, ?, ?)", [resetToken, user.id, expiresAt.toISOString()]));
       
-      // Wire up an email provider here before going to production.
-      // Log reset token in dev only (never in prod logs). Wire up an email provider before production.
-      if (process.env.NODE_ENV !== "production") {
+      // Send the reset link when an email provider is configured (src/email.ts:
+      // RESEND_API_KEY + EMAIL_FROM + APP_URL). Production sign-in normally goes
+      // through Neon Auth, which sends its own reset mail; this legacy route is
+      // the local/fallback path. Response stays generic either way.
+      const mail = emailConfig(process.env);
+      if (mail) {
+        await sendPasswordResetEmail(mail, email, resetToken);
+      } else if (process.env.NODE_ENV !== "production") {
+        // No provider configured: log the token in dev only (never prod logs).
         console.log(`[DEV] Password reset token for ${email}: ${resetToken}`);
+      } else {
+        console.error("[email] password reset requested but RESEND_API_KEY/EMAIL_FROM are not set");
       }
       res.json({ success: true, message: "If an account exists, a reset link has been sent." });
     } else {

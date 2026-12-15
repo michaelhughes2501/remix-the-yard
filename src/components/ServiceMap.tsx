@@ -1,5 +1,5 @@
 /// <reference types="google.maps" />
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Map as MapIcon, 
   MapPin, 
@@ -10,14 +10,8 @@ import {
   Briefcase, 
   Compass, 
   ExternalLink, 
-  Maximize, 
-  ChevronRight, 
-  Info,
-  Sliders,
-  Check,
-  AlertTriangle
+  ChevronRight
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
 import { 
   APIProvider, 
   Map, 
@@ -25,8 +19,7 @@ import {
   Pin, 
   InfoWindow, 
   useMap, 
-  useMapsLibrary,
-  useAdvancedMarkerRef
+  useMapsLibrary
 } from '@vis.gl/react-google-maps';
 
 // Read API Key from platform secrets
@@ -37,8 +30,9 @@ const API_KEY =
   '';
 const hasValidKey = Boolean(API_KEY) && API_KEY !== 'YOUR_API_KEY' && API_KEY.trim() !== '';
 
-// Default location to New York City (major re-entry resource hub)
-const DEFAULT_LOCATION = { lat: 40.7128, lng: -74.0060 };
+// Fallback center when location is unavailable: Denver, CO (pilot area).
+// Only a map center — no providers are shown until a live search returns them.
+const DEFAULT_LOCATION = { lat: 39.7392, lng: -104.9903 };
 
 interface ServiceProvider {
   id: string;
@@ -50,103 +44,6 @@ interface ServiceProvider {
   lng: number;
   rating?: number;
 }
-
-// Rich mock data used for NYC seed locations and Demo/Setup Mode
-const MOCK_PROVIDERS: ServiceProvider[] = [
-  // Parole / Corrections
-  {
-    id: 'm1',
-    name: 'Manhattan Parole & Community Supervision',
-    address: '314 Hudson St, New York, NY 10013',
-    category: 'parole',
-    phone: '(212) 235-1200',
-    lat: 40.7259,
-    lng: -74.0084,
-    rating: 3.8
-  },
-  {
-    id: 'm2',
-    name: 'Brooklyn Metro Parole Office',
-    address: '15 Second Ave, Brooklyn, NY 11215',
-    category: 'parole',
-    phone: '(718) 557-3400',
-    lat: 40.6751,
-    lng: -73.9902,
-    rating: 3.5
-  },
-  {
-    id: 'm3',
-    name: 'Bronx District Parole Supervision',
-    address: '900 Grand Concourse, Bronx, NY 10451',
-    category: 'parole',
-    phone: '(718) 402-1500',
-    lat: 40.8262,
-    lng: -73.9234,
-    rating: 3.3
-  },
-  // Food Pantries / Community Kitchens
-  {
-    id: 'm4',
-    name: 'The Bowery Mission - Food & Shelter',
-    address: '227 Bowery, New York, NY 10002',
-    category: 'pantry',
-    phone: '(212) 674-0001',
-    lat: 40.7219,
-    lng: -73.9926,
-    rating: 4.7
-  },
-  {
-    id: 'm5',
-    name: 'Holy Apostles Kitchen & Food Bank',
-    address: '296 9th Ave, New York, NY 10001',
-    category: 'pantry',
-    phone: '(212) 924-0555',
-    lat: 40.7485,
-    lng: -74.0004,
-    rating: 4.6
-  },
-  {
-    id: 'm6',
-    name: 'City Harvest Food Distribution',
-    address: '150 52nd St, Brooklyn, NY 11232',
-    category: 'pantry',
-    phone: '(646) 437-1200',
-    lat: 40.6432,
-    lng: -74.0203,
-    rating: 4.8
-  },
-  // Job Centers / Career Training
-  {
-    id: 'm7',
-    name: 'Manhattan Workforce1 Career Center',
-    address: '125 Barclay St, New York, NY 10007',
-    category: 'job',
-    phone: '(212) 341-3500',
-    lat: 40.7135,
-    lng: -74.0099,
-    rating: 4.2
-  },
-  {
-    id: 'm8',
-    name: 'Brooklyn Workforce1 Career Development',
-    address: '9 Bond St, Brooklyn, NY 11201',
-    category: 'job',
-    phone: '(718) 246-7700',
-    lat: 40.6896,
-    lng: -73.9841,
-    rating: 4.0
-  },
-  {
-    id: 'm9',
-    name: 'Bronx Workforce1 Training Solutions',
-    address: '400 E Fordham Rd, Bronx, NY 10458',
-    category: 'job',
-    phone: '(718) 960-7099',
-    lat: 40.8601,
-    lng: -73.8904,
-    rating: 4.1
-  }
-];
 
 // Inner Live Map Controller that integrates Places Library and Map Events
 function LivePlacesSearchMap({ 
@@ -229,9 +126,8 @@ function LivePlacesSearchMap({
     })
     .catch((err) => {
       console.error('Google Places Search failed:', err);
-      // Fail gracefully: fallback to matching category mock data around center
-      const filteredMocks = MOCK_PROVIDERS.filter(p => category === 'all' || p.category === category);
-      setPlaces(filteredMocks);
+      // Never substitute demo providers for real results.
+      setPlaces([]);
     });
   }, [placesLib, map, category, searchCity, userLocation]);
 
@@ -352,32 +248,16 @@ export default function ServiceMap() {
     }
   }, []);
 
-  // Filter mock providers in mockup mode
-  const filteredMockPlaces = MOCK_PROVIDERS.filter(p => {
-    const matchCat = activeCategory === 'all' || p.category === activeCategory;
-    const matchCity = activeSearchCity.trim() 
-      ? p.address.toLowerCase().includes(activeSearchCity.toLowerCase()) 
-      : true;
-    return matchCat && matchCity;
-  });
-
   const handleCitySearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setActiveSearchCity(cityInput);
     
-    if (hasValidKey && cityInput.trim()) {
-      // In live mode, we set activeSearchCity to search center inside our controller
-      // We will pan the map to center using Places lookup once it resolves
-    } else if (!hasValidKey && cityInput.trim()) {
-      // Show appropriate alert or notice
-    }
+    // Live mode searches around the map center for this city; without a
+    // Maps key the empty state below explains the map is not configured.
   };
 
   const handlePlaceSelectAndCenter = (place: ServiceProvider) => {
     setSelectedPlace(place);
-    if (!hasValidKey) {
-      // In mockup mode, we simulate centering by selecting the place
-    }
   };
 
   return (
@@ -390,7 +270,7 @@ export default function ServiceMap() {
             <MapIcon size={20} className="text-[#141414]" /> Service Provider Map
           </h4>
           <p className="text-xs text-neutral-500 font-mono uppercase tracking-wider">
-            {locationStatus === 'granted' ? 'Using Live Browser Location' : 'Using Fallback Center (New York, NY)'}
+            {locationStatus === 'granted' ? 'Using Live Browser Location' : 'Location unavailable — showing Denver, CO area'}
           </p>
         </div>
 
@@ -402,7 +282,7 @@ export default function ServiceMap() {
               type="text" 
               value={cityInput}
               onChange={(e) => setCityInput(e.target.value)}
-              placeholder="Enter city (e.g. Brooklyn, Queens)"
+              placeholder="Enter city (e.g. Denver, Aurora)"
               className="w-full text-xs font-medium uppercase tracking-wider bg-transparent border border-[#141414] py-3 pl-10 pr-4 focus:outline-none focus:ring-1 focus:ring-[#141414]/10 transition-colors placeholder:text-neutral-400"
             />
           </div>
@@ -553,111 +433,23 @@ export default function ServiceMap() {
           </div>
         </div>
       ) : (
-        /* Demo/Visual Mockup View when Google Maps API Key is missing */
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          
-          {/* List panel */}
-          <div className="lg:col-span-1 h-[500px] overflow-y-auto border border-[#141414]/10 space-y-2 pr-1 divide-y divide-neutral-100">
-            <div className="bg-amber-50 p-3.5 border-b border-amber-200 text-amber-900 text-xs flex flex-col gap-1 rounded-sm mb-2">
-              <span className="font-extrabold uppercase tracking-wider flex items-center gap-1 text-[10px]">
-                <Info size={14} /> Demo Mode Enabled
-              </span>
-              <span>Showing seed service providers for New York City area. Enter your Maps Platform API Key to activate live geolocation lookups.</span>
-            </div>
-            {filteredMockPlaces.length === 0 ? (
-              <div className="p-8 text-center text-neutral-500 font-medium font-mono text-xs">
-                No mock places found under this filter.
-              </div>
-            ) : (
-              filteredMockPlaces.map(place => (
-                <div 
-                  key={place.id}
-                  onClick={() => handlePlaceSelectAndCenter(place)}
-                  className={`p-4 transition-all duration-200 cursor-pointer text-left select-none ${
-                    selectedPlace?.id === place.id 
-                      ? 'bg-neutral-50 border-l-4 border-[#141414]' 
-                      : 'hover:bg-neutral-50/50 border-l-4 border-transparent'
-                  }`}
-                >
-                  <span className={`inline-block text-[8px] font-black uppercase tracking-wider font-mono px-1.5 py-0.5 rounded-sm mb-1 ${
-                    place.category === 'parole' ? 'bg-zinc-800 text-white' :
-                    place.category === 'job' ? 'bg-blue-100 text-blue-800' :
-                    'bg-amber-100 text-amber-800'
-                  }`}>
-                    {place.category === 'parole' ? 'Supervision' :
-                     place.category === 'job' ? 'Job Center' :
-                     'Food Pantry'}
-                  </span>
-                  <h5 className="font-bold text-neutral-900 text-sm mb-1 leading-tight">{place.name}</h5>
-                  <p className="text-xs text-neutral-500 mb-2 leading-normal">{place.address}</p>
-                  <div className="flex justify-between items-center text-[10px] text-neutral-500 font-mono">
-                    <span>Phone: {place.phone || '(555) 012-3456'}</span>
-                    <span className="font-bold text-neutral-800 flex items-center gap-0.5">
-                      Select <ChevronRight size={10} />
-                    </span>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
-          {/* Setup Guide + Mock Map visual placeholder */}
-          <div className="lg:col-span-2 relative h-[500px] border border-[#141414] rounded-sm overflow-hidden flex flex-col justify-between bg-neutral-50 p-6 md:p-8 space-y-6">
-            
-            {/* Visual background pattern simulating elements */}
-            <div className="absolute inset-0 opacity-5 pointer-events-none bg-[radial-gradient(#141414_1px,transparent_1px)] [background-size:16px_16px]" />
-
-            <div className="relative z-10 max-w-xl space-y-4">
-              <div className="inline-flex items-center gap-1 px-2.5 py-1 text-[9px] font-black font-mono tracking-widest uppercase bg-zinc-800 text-white rounded-sm">
-                <AlertTriangle size={12} className="text-amber-400" /> API KEY CONFIGURATION REQUIRED
-              </div>
-              <h3 className="text-2xl font-serif italic text-neutral-900 leading-tight">
-                Unlock Interactive Maps & Live Nearby Geolocation
-              </h3>
-              <p className="text-xs text-neutral-600 leading-relaxed">
-                Connect directly with Google Maps APIs to search live parole offices, legal assistance providers, local job training bureaus, and food support pantries based on your exact modern browser location, or anywhere in the world.
-              </p>
-            </div>
-
-            <div className="relative z-10 bg-white border border-[#141414] p-5 space-y-3 shadow-sm rounded-sm">
-              <h4 className="text-[10px] font-black uppercase tracking-widest text-[#141414]">
-                How to set up your API Key:
-              </h4>
-              <ol className="text-xs text-neutral-700 space-y-2.5 pl-4 list-decimal leading-relaxed">
-                <li>
-                  Get a Google Maps Platform Key from the{' '}
-                  <a 
-                    href="https://console.cloud.google.com/google/maps-apis/start?utm_campaign=gmp-code-assist-ais" 
-                    target="_blank" 
-                    rel="noopener noreferrer"
-                    className="text-amber-600 hover:underline font-bold inline-flex items-center gap-0.5"
-                  >
-                    Google Cloud Console <ExternalLink size={10} />
-                  </a>
-                </li>
-                <li>
-                  Paste your key directly into the{' '}
-                  <strong className="text-neutral-900">"Enter your environment variable to continue"</strong> popup inside AI Studio when triggered.
-                </li>
-                <li>
-                  <span className="font-semibold text-neutral-800">Or manually:</span> Open{' '}
-                  <strong className="text-neutral-900">Settings</strong> (⚙️ gear icon, top-right panel in AI Studio) →{' '}
-                  <strong className="text-neutral-900">Secrets</strong> → Add key with name{' '}
-                  <code className="bg-neutral-150 px-1 py-0.5 rounded font-mono font-bold text-red-600 text-[11px]">GOOGLE_MAPS_PLATFORM_KEY</code> → Paste value and hit Save.
-                </li>
-              </ol>
-            </div>
-
-            <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-neutral-200">
-              <div className="text-[10px] text-neutral-500 font-mono uppercase tracking-widest">
-                The platform rebuilds automatically inside the live canvas
-              </div>
-              <span className="text-[10px] bg-neutral-200 text-neutral-800 px-2 py-1 rounded font-mono font-bold uppercase tracking-wider">
-                Demo Coordinates: NYC Fallback
-              </span>
-            </div>
-
-          </div>
+        /* No Maps key configured: honest empty state, no demo providers */
+        <div className="border border-[#141414]/10 p-8 text-center space-y-2">
+          <MapPin size={24} className="mx-auto text-neutral-400" />
+          <p className="font-bold text-neutral-900">Nearby services map is not available right now</p>
+          <p className="text-xs text-neutral-500 max-w-md mx-auto leading-relaxed">
+            Live lookup of parole offices, food pantries, and job centers needs the
+            Google Maps key configured for this app. Until then, use the Resources
+            list or search Google Maps for services near you.
+          </p>
+          <a
+            href="https://www.google.com/maps/search/?api=1&query=food+pantry+job+center+near+me"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 hover:underline uppercase tracking-wider"
+          >
+            Open Google Maps <ExternalLink size={10} />
+          </a>
         </div>
       )}
     </div>

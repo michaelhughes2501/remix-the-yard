@@ -1,6 +1,6 @@
 # Android app (Google Play)
 
-The Android app is the website, built into the app with Capacitor 8 and served
+The Android app is the website, built into the app with Capacitor 9 and served
 inside the phone from `https://localhost`. It calls the live API at
 `https://remix-the-yard.onrender.com` with the member's Neon Auth token.
 

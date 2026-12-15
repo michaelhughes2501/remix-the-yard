@@ -682,8 +682,8 @@ export default function MentorshipSurveyModal({
                   </label>
                   <div className="space-y-1.5 pt-1">
                     {[
-                      { id: 'all', label: 'All Formats Welcome', desc: 'Secure Kites, Video, & Calls' },
-                      { id: 'text_kites', label: 'Encrypted Kites Only', desc: 'Private written text messaging' },
+                      { id: 'all', label: 'All Formats Welcome', desc: 'Kites, Video, & Calls' },
+                      { id: 'text_kites', label: 'Written Kites Only', desc: 'Private written text messaging' },
                       { id: 'video_calls', label: '1-on-1 Video Calls', desc: 'Deep-dive face-to-face sessions' },
                       { id: 'voice_calls', label: 'Voice Calls', desc: 'Direct phone / audio check-ins' }
                     ].map(cm => (

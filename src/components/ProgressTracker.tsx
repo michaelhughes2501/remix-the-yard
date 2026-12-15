@@ -42,6 +42,7 @@ import {
 } from 'recharts';
 import { getFirebaseAuth } from '../services/firebase';
 import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { starterRoadmap, milestonesStorageKey } from './starterRoadmap';
 
 interface MilestoneNote {
   id: string;
@@ -161,7 +162,7 @@ export default function ProgressTracker() {
     fetchJournals();
 
     // 2. Fetch milestones list
-    const storageKey = `yard_progress_milestones_${user?.id}`;
+    const storageKey = milestonesStorageKey(user?.id);
     const stored = localStorage.getItem(storageKey);
     if (stored) {
       try {
@@ -173,16 +174,7 @@ export default function ProgressTracker() {
       }
     } else {
       // Starter road map: suggested first steps, all incomplete until the member does them
-      const defaultRoadmap: Milestone[] = [
-        { id: '1', title: 'Schedule official parole check-in', category: 'legal', difficulty: 'beginner', isCompleted: false, xpValue: 100 },
-        { id: '2', title: 'Assemble legal identification (Gov ID/DL or SSN card)', category: 'legal', difficulty: 'beginner', isCompleted: false, xpValue: 150 },
-        { id: '3', title: 'Log first daily mental checklist in Wellness journal', category: 'health', difficulty: 'beginner', isCompleted: false, xpValue: 100 },
-        { id: '4', title: 'Formally request and secure a support/transition mentor', category: 'social', difficulty: 'intermediate', isCompleted: false, xpValue: 150 },
-        { id: '5', title: 'Prepare a transitional employment resume', category: 'career', difficulty: 'beginner', isCompleted: false, xpValue: 120 },
-        { id: '6', title: 'Research and apply to 3 certified housing resources', category: 'housing', difficulty: 'intermediate', isCompleted: false, xpValue: 200 },
-        { id: '7', title: 'Commit to weekly group mentorship talks or class peer groups', category: 'social', difficulty: 'advanced', isCompleted: false, xpValue: 250 },
-        { id: '8', title: 'Secure a full career/job internship connection', category: 'career', difficulty: 'advanced', isCompleted: false, xpValue: 300 },
-      ];
+      const defaultRoadmap: Milestone[] = starterRoadmap();
       localStorage.setItem(storageKey, JSON.stringify(defaultRoadmap));
       setMilestones(defaultRoadmap);
     }
@@ -190,7 +182,7 @@ export default function ProgressTracker() {
 
   const saveMilestones = (updated: Milestone[]) => {
     setMilestones(updated);
-    localStorage.setItem(`yard_progress_milestones_${user?.id}`, JSON.stringify(updated));
+    localStorage.setItem(milestonesStorageKey(user?.id), JSON.stringify(updated));
   };
 
   // Toggle checklist check state

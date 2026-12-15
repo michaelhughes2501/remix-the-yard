@@ -929,7 +929,7 @@ export default function DailyCheckIn({ onNavigate }: DailyCheckInProps) {
                   Private & Confidential Save
                 </span>
                 <span className="opacity-80">
-                  Saved directly to your encrypted personal records.
+                  Saved to your private records. Only you can see them.
                 </span>
               </div>
             </div>

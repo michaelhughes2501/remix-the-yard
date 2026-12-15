@@ -6,6 +6,7 @@ import { User, Testimonial, Job, Housing, MentorshipSurvey, MentorshipMatch } fr
 import { calculateRelevanceScore } from '../utils/searchUtils';
 import MentorshipSurveyModal from './MentorshipSurveyModal';
 import SafetyActions from './SafetyActions';
+import { starterRoadmap, milestonesStorageKey } from './starterRoadmap';
 
 export interface ActivityItem {
   id: string;
@@ -447,7 +448,7 @@ export default function TheYard() {
 
   const fetchMilestones = () => {
     if (user?.id) {
-      const storageKey = `yard_progress_milestones_${user.id}`;
+      const storageKey = milestonesStorageKey(user.id);
       const stored = localStorage.getItem(storageKey);
       if (stored) {
         try {
@@ -456,14 +457,7 @@ export default function TheYard() {
           console.error(err);
         }
       } else {
-        const defaultRoadmap = [
-          { id: '1', title: 'Schedule official parole check-in', category: 'legal', difficulty: 'beginner', isCompleted: true, xpValue: 100 },
-          { id: '2', title: 'Assemble legal identification (Gov ID/DL or SSN card)', category: 'legal', difficulty: 'beginner', isCompleted: false, xpValue: 150 },
-          { id: '3', title: 'Log first daily mental checklist in Wellness journal', category: 'health', difficulty: 'beginner', isCompleted: false, xpValue: 100 },
-          { id: '4', title: 'Formally request and secure a support/transition mentor', category: 'social', difficulty: 'intermediate', isCompleted: false, xpValue: 150 },
-          { id: '5', title: 'Prepare a transitional employment resume', category: 'career', difficulty: 'beginner', isCompleted: false, xpValue: 120 },
-          { id: '6', title: 'Research and apply to 3 certified housing resources', category: 'housing', difficulty: 'intermediate', isCompleted: false, xpValue: 200 }
-        ];
+        const defaultRoadmap = starterRoadmap();
         localStorage.setItem(storageKey, JSON.stringify(defaultRoadmap));
         setUserMilestones(defaultRoadmap);
       }
@@ -472,7 +466,7 @@ export default function TheYard() {
 
   const handleCompleteMilestone = (milestoneId: string, titleStr: string) => {
     if (!user?.id) return;
-    const storageKey = `yard_progress_milestones_${user.id}`;
+    const storageKey = milestonesStorageKey(user.id);
     const stored = localStorage.getItem(storageKey);
     if (stored) {
       try {

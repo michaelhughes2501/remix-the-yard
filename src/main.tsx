@@ -4,6 +4,10 @@ import './lib/api-base';
 import App from './App.tsx';
 import { legalPageFor } from './components/LegalPages.tsx';
 import './index.css';
+import { initTelemetry } from './lib/telemetry';
+
+// Env-gated GA4 (off unless VITE_GA_MEASUREMENT_ID is set; see OBSERVABILITY.md).
+initTelemetry();
 
 // The privacy, terms, child safety and account deletion pages open without signing in.
 const legalPage = legalPageFor(window.location.pathname);

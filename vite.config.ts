@@ -24,6 +24,21 @@ export default defineConfig(({mode}) => {
         '@': path.resolve(import.meta.dirname, '.'),
       },
     },
+    build: {
+      rolldownOptions: {
+        output: {
+          // Libraries every page loads get their own long-cached chunks, so the
+          // app's entry chunk stays small and changes to app code don't bust them.
+          codeSplitting: {
+            groups: [
+              { name: 'vendor-react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+              { name: 'vendor-auth', test: /node_modules[\\/](@neon[\\/]auth|better-auth|@better-auth|better-call|@better-fetch|@supabase|jose|zod)[\\/]/ },
+              { name: 'vendor-motion', test: /node_modules[\\/](motion|framer-motion|motion-dom|motion-utils)[\\/]/ },
+            ],
+          },
+        },
+      },
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify: file watching is disabled to prevent flickering during agent edits.

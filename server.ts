@@ -2,7 +2,6 @@ import 'dotenv/config';
 import express from "express";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
-import { createServer as createViteServer } from "vite";
 import http from "http";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -2161,6 +2160,7 @@ Be warm, clear and well structured. Never invent personal details about the memb
   // Vite middleware for development
   const httpServer = http.createServer(app);
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       // HMR's WebSocket shares the app's HTTP server and port instead of Vite's fixed 24678,
       // so two dev servers on one machine don't collide.

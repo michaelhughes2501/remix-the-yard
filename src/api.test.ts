@@ -43,7 +43,7 @@ async function call(method: string, url: string, token?: string, body?: unknown)
   const text = await res.text();
   let data: any = text;
   try { data = JSON.parse(text); } catch {}
-  return { status: res.status, data };
+  return { status: res.status, data, headers: res.headers };
 }
 
 async function ok(method: string, url: string, token?: string, body?: unknown) {
@@ -164,7 +164,13 @@ test("every module works on Postgres", async () => {
 
   // Password reset and logout
   await ok("POST", "/api/auth/forgot-password", undefined, { email: "alex@example.com" });
-  assert.equal((await call("POST", "/api/auth/reset-password", undefined, { token: "bad", newPassword: "password-9" })).status, 400);
+  const badReset = await call("POST", "/api/auth/reset-password", undefined, { token: "bad", newPassword: "password-9" });
+  assert.equal(badReset.status, 400);
+  // Reset is behind the auth rate limiter, like login/register/forgot-password.
+  assert.ok(badReset.headers.get("ratelimit-limit") || badReset.headers.get("ratelimit") || badReset.headers.get("x-ratelimit-limit"));
+  assert.equal((await call("POST", "/api/auth/reset-password", undefined, { newPassword: "password-9" })).status, 400);
+  assert.equal((await call("POST", "/api/auth/reset-password", undefined, { token: "bad", newPassword: "short" })).status, 400);
+  assert.equal((await call("POST", "/api/auth/reset-password", undefined, { token: "bad", newPassword: "x".repeat(1025) })).status, 400);
   await ok("POST", "/api/auth/logout", A);
   assert.equal((await call("GET", "/api/auth/me", A)).status, 401);
 });

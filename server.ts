@@ -217,6 +217,7 @@ async function startServer() {
   app.use("/api/auth/login", authLimiter);
   app.use("/api/auth/register", authLimiter);
   app.use("/api/auth/forgot-password", authLimiter);
+  app.use("/api/auth/reset-password", authLimiter);
   app.use("/api/", generalLimiter);
 
   const aiLimiter = rateLimit({
@@ -534,8 +535,15 @@ async function startServer() {
   });
 
   app.post("/api/auth/reset-password", async (req, res) => {
-    const { token, newPassword } = req.body;
-    
+    const { token, newPassword } = req.body || {};
+    if (
+      typeof token !== "string" || !token ||
+      typeof newPassword !== "string" || newPassword.length < 8 ||
+      Buffer.byteLength(newPassword) > MAX_PASSWORD_BYTES
+    ) {
+      return res.status(400).json({ error: "A valid reset token and a password of at least 8 characters are required" });
+    }
+
     const reset = (await db.get("SELECT user_id, expires_at FROM password_resets WHERE token = ?", [token])) as any;
     
     if (!reset) {

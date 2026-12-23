@@ -11,6 +11,7 @@ import { createStorage, splitDataUrl } from "./src/storage.ts";
 import { emailConfig, sendPasswordResetEmail } from "./src/email.ts";
 import { registerReentryTools } from "./src/reentry-tools.ts";
 import { registerFelonappFeatures } from "./src/felonapp-features.ts";
+import { fcmConfigFromEnv, kitePushNotice, sendPushToTokens } from "./src/push-send.ts";
 import crypto from "crypto";
 import fs from "fs";
 import { GoogleGenAI } from "@google/genai";
@@ -918,6 +919,7 @@ async function startServer() {
     }
     const mentor = (await db.get("SELECT id FROM users WHERE id = ? AND (is_suspended = 0 OR is_suspended IS NULL)", [mentorId])) as any;
     if (!mentor) return res.status(404).json({ error: "Member not found" });
+    if (await isBlockedBetween(req.userId, mentorId)) return res.status(403).json({ error: "You can't message this member." });
     const isAnonVal = isAnonymous ? 1 : 0;
 
     // Check if already requested
@@ -1472,18 +1474,55 @@ async function startServer() {
   });
 
   app.post("/api/kites", requireAuth, requireAgreements, async (req: any, res) => {
-    const { receiverId, content } = req.body;
+    const { receiverId, content } = req.body || {};
     if (typeof receiverId !== "string" || !receiverId) return res.status(400).json({ error: "Missing receiverId" });
+    if (receiverId === req.userId) return res.status(400).json({ error: "You can't send a kite to yourself." });
+    if (typeof content !== "string" || !content.trim()) return res.status(400).json({ error: "Message is empty." });
+    if (content.trim().length > 4000) return res.status(400).json({ error: "Message is too long (4000 characters max)." });
+    const receiver = (await db.get("SELECT id FROM users WHERE id = ? AND (is_suspended = 0 OR is_suspended IS NULL)", [receiverId])) as any;
+    if (!receiver) return res.status(404).json({ error: "Member not found" });
     if (await isBlockedBetween(req.userId, receiverId)) return res.status(403).json({ error: "You can't send kites to this member." });
     // Kites from a mentee to the mentor they asked anonymously stay anonymous.
     const isAnonymous = !!(await db.get("SELECT 1 FROM mentorships WHERE mentor_id = ? AND mentee_id = ? AND is_anonymous = 1", [receiverId, req.userId]));
     const id = crypto.randomUUID();
-    (await db.run("INSERT INTO kites (id, sender_id, receiver_id, content, is_anonymous) VALUES (?, ?, ?, ?, ?)", [id, req.userId, receiverId, content, isAnonymous ? 1 : 0]));
+    (await db.run("INSERT INTO kites (id, sender_id, receiver_id, content, is_anonymous) VALUES (?, ?, ?, ?, ?)", [id, req.userId, receiverId, content.trim(), isAnonymous ? 1 : 0]));
     
     const sender = (await db.get("SELECT username FROM users WHERE id = ?", [req.userId])) as any;
     const notifId = crypto.randomUUID();
     (await db.run("INSERT INTO notifications (id, user_id, type, content, link) VALUES (?, ?, ?, ?, ?)", [notifId, receiverId, 'kite', isAnonymous ? "New anonymous guidance kite received." : `New kite from ${sender.username}`, 'kites']));
 
+    // Best-effort FCM push (env-gated, generic payload with no message
+    // content or sender name). Dead tokens are pruned.
+    void (async () => {
+      const config = fcmConfigFromEnv(process.env);
+      if (!config) return;
+      const rows = (await db.all("SELECT token FROM push_tokens WHERE user_id = ?", [receiverId])) as any[];
+      const dead = await sendPushToTokens(config, rows.map((r) => r.token), kitePushNotice());
+      for (const deadToken of dead) await db.run("DELETE FROM push_tokens WHERE token = ?", [deadToken]);
+    })().catch((err) => console.error("[push] kite push failed:", err?.message || err));
+
+    res.json({ success: true });
+  });
+
+  // FCM device tokens: a member registers only their own device, and can
+  // unregister it. Tokens are deleted with the account (FK cascade).
+  app.post("/api/push/tokens", requireAuth, async (req: any, res) => {
+    const { token, platform } = req.body || {};
+    if (typeof token !== "string" || token.length < 20 || token.length > 4096) {
+      return res.status(400).json({ error: "Invalid push token" });
+    }
+    const safePlatform = ["android", "ios", "web"].includes(platform) ? platform : "android";
+    await db.run(
+      "INSERT INTO push_tokens (token, user_id, platform) VALUES (?, ?, ?) ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, platform = EXCLUDED.platform, updated_at = now()",
+      [token, req.userId, safePlatform],
+    );
+    res.json({ success: true });
+  });
+
+  app.delete("/api/push/tokens", requireAuth, async (req: any, res) => {
+    const { token } = req.body || {};
+    if (typeof token !== "string" || !token) return res.status(400).json({ error: "Missing push token" });
+    await db.run("DELETE FROM push_tokens WHERE token = ? AND user_id = ?", [token, req.userId]);
     res.json({ success: true });
   });
 

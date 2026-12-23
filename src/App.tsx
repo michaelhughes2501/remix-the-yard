@@ -70,6 +70,8 @@ const SafeWalk = lazy(() => import('./components/SafeWalk'));
 const Meetups = lazy(() => import('./components/Meetups'));
 const Achievements = lazy(() => import('./components/Achievements'));
 import AIGuideBot from './components/AIGuideBot';
+import AdBanner from './components/AdBanner';
+import { registerPushNotifications, unregisterPushNotifications } from './lib/push';
 
 type Tab =
   | 'expedition'
@@ -110,6 +112,20 @@ function MainApp() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     return (localStorage.getItem('theme') as 'light' | 'dark') || 'light';
   });
+
+  // FCM push registration: no-op unless VITE_PUSH_ENABLED=true and the native
+  // push plugin is in the Android build (see src/lib/push.ts).
+  const pushMemberId = (user as any)?.id ?? null;
+  useEffect(() => {
+    if (user && token) void registerPushNotifications(token);
+    // Keyed to the member, not short-lived token refreshes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pushMemberId]);
+
+  const handleLogout = () => {
+    if (token) void unregisterPushNotifications(token);
+    logout();
+  };
 
   useEffect(() => {
     const root = document.documentElement;
@@ -458,7 +474,7 @@ function MainApp() {
 
           <button
             type="button"
-            onClick={logout}
+            onClick={handleLogout}
             className="hidden md:flex items-center gap-1 p-2 rounded-full text-[#70655B] hover:text-[#261F1A] hover:bg-[#261F1A]/5 transition-colors cursor-pointer"
             title="Log out"
             aria-label="Log out"
@@ -541,7 +557,7 @@ function MainApp() {
                 <button
                   type="button"
                   onClick={() => {
-                    logout();
+                    handleLogout();
                     setIsMenuOpen(false);
                   }}
                   className="text-sm font-medium text-[#984B27] flex items-center gap-1.5"
@@ -629,6 +645,7 @@ function MainApp() {
         </div>
       </div>
 
+      <AdBanner activeTab={activeTab} />
       <SOSButton />
 
       {activeTab !== 'ai-guide' && (

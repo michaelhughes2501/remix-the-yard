@@ -84,7 +84,7 @@ async function createPgDb(connectionString: string): Promise<Db> {
   const { default: pg } = await import("pg");
   pg.types.setTypeParser(INT8, toNumber as any);
   pg.types.setTypeParser(TIMESTAMPTZ, toIso as any);
-  const pool = new pg.Pool({ connectionString, max: Number(process.env.PG_POOL_MAX || 5) });
+  const pool = new pg.Pool({ connectionString, max: Number(process.env.PG_POOL_MAX || 5), idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 });
   pool.on("error", (err) => console.error("[db] idle client error:", err.message));
   return wrap("postgres", (t, p) => pool.query(t, p as any[]), (s) => pool.query(s), () => pool.end());
 }

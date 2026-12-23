@@ -45,7 +45,7 @@ let listenerHandles: Array<{ remove: () => Promise<void> }> = [];
  */
 export async function registerPushNotifications(authToken: string): Promise<boolean> {
   if (!authToken) return false;
-  if (!pushEnabledFromEnv((import.meta as any).env ?? {}) as Record<string, unknown>) return false;
+  if (!pushEnabledFromEnv(((import.meta as any).env ?? {}) as Record<string, unknown>)) return false;
   if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable("PushNotifications")) return false;
   if (startedForToken === authToken) return true;
   try {

@@ -55,7 +55,7 @@ export function parseAdConfig(env: Record<string, unknown>): AdConfig {
 }
 
 export function adConfigFromEnv(): AdConfig {
-  return parseAdConfig((import.meta as any).env ?? {}) as Record<string, unknown>;
+  return parseAdConfig(((import.meta as any).env ?? {}) as Record<string, unknown>);
 }
 
 export function isFormatConfigured(config: AdConfig, format: AdFormat): boolean {

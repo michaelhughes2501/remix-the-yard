@@ -97,11 +97,14 @@ async function createPgliteDb(): Promise<Db> {
 }
 
 export async function createDb(env: NodeJS.ProcessEnv = process.env, production = true): Promise<Db> {
-  if (env.DATABASE_URL) return createPgDb(env.DATABASE_URL);
+  // Plain name wins (Render / local); REMIXYARD_* is Vercel's prefixed Neon
+  // integration name, the only form present on the Vercel project.
+  const databaseUrl = env.DATABASE_URL || env.REMIXYARD_DATABASE_URL;
+  if (databaseUrl) return createPgDb(databaseUrl);
   if (production && env.DB_DRIVER !== "pglite") {
-    throw new Error("DATABASE_URL must be set in production. Set DB_DRIVER=pglite only for a throwaway in-memory database.");
+    throw new Error("DATABASE_URL (or REMIXYARD_DATABASE_URL) must be set in production. Set DB_DRIVER=pglite only for a throwaway in-memory database.");
   }
-  console.warn("[db] DATABASE_URL is not set: using an in-memory Postgres (PGlite). Data is lost on restart.");
+  console.warn("[db] DATABASE_URL / REMIXYARD_DATABASE_URL is not set: using an in-memory Postgres (PGlite). Data is lost on restart.");
   return createPgliteDb();
 }
 

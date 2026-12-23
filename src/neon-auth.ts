@@ -10,7 +10,8 @@ export type NeonAuthClaims = { id: string; email: string | null; name: string | 
 
 /** Reads NEON_AUTH_BASE_URL (and optional NEON_AUTH_JWKS_URL). Returns null when sign-in isn't on Neon Auth. */
 export function neonAuthConfig(env: NodeJS.ProcessEnv): NeonAuthConfig | null {
-  const baseUrl = (env.NEON_AUTH_BASE_URL || "").trim().replace(/\/+$/, "");
+  // Plain name wins (Render / local); REMIXYARD_* is Vercel's prefixed Neon name.
+  const baseUrl = (env.NEON_AUTH_BASE_URL || env.REMIXYARD_NEON_AUTH_BASE_URL || "").trim().replace(/\/+$/, "");
   if (!baseUrl) return null;
   const jwksUrl = (env.NEON_AUTH_JWKS_URL || "").trim() || `${baseUrl}/.well-known/jwks.json`;
   return { baseUrl, jwksUrl };

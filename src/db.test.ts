@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { toPositional, createDb } from "./db.ts";
+import { neonAuthConfig } from "./neon-auth.ts";
 
 test("toPositional numbers each ? and leaves quoted text alone", () => {
   assert.equal(toPositional("SELECT * FROM t WHERE a = ? AND b = ?"), "SELECT * FROM t WHERE a = $1 AND b = $2");
@@ -9,7 +10,7 @@ test("toPositional numbers each ? and leaves quoted text alone", () => {
 });
 
 test("production refuses to start without DATABASE_URL", async () => {
-  await assert.rejects(() => createDb({}, true), /DATABASE_URL must be set/);
+  await assert.rejects(() => createDb({}, true), /DATABASE_URL.*must be set/);
 });
 
 test("the schema has every table, and the admin queries run on Postgres", async () => {
@@ -41,4 +42,24 @@ test("the schema has every table, and the admin queries run on Postgres", async 
   } finally {
     await db.close();
   }
+});
+
+test("env fallback: REMIXYARD_DATABASE_URL counts as DATABASE_URL in production", async () => {
+  // Pool creation does not connect, so an unreachable URL still proves the
+  // prefixed name was picked up instead of the production refusal.
+  const db = await createDb({ REMIXYARD_DATABASE_URL: "postgres://u:p@127.0.0.1:1/db" }, true);
+  assert.equal(db.kind, "postgres");
+  await db.close();
+});
+
+test("env fallback: REMIXYARD_NEON_AUTH_BASE_URL, plain name wins", () => {
+  assert.equal(
+    neonAuthConfig({ REMIXYARD_NEON_AUTH_BASE_URL: "https://auth.example/" })?.baseUrl,
+    "https://auth.example",
+  );
+  assert.equal(
+    neonAuthConfig({ NEON_AUTH_BASE_URL: "https://plain.example", REMIXYARD_NEON_AUTH_BASE_URL: "https://prefixed.example" })?.baseUrl,
+    "https://plain.example",
+  );
+  assert.equal(neonAuthConfig({}), null);
 });

@@ -1,0 +1,4 @@
+# Committed Capacitor web assets are minified build output, not source.
+exclude_paths:
+  - 'android/app/src/main/assets/public/**'
+  - 'dist/**'

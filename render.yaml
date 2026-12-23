@@ -1,0 +1,19 @@
+# The Yard on Render (https://remix-the-yard.onrender.com).
+# Documents the dashboard service so settings live in the repo.
+# Env values stay in Render dashboard (sync: false = set there, never commit).
+services:
+  - type: web
+    name: remix-the-yard
+    runtime: node
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false
+      - key: NEON_AUTH_BASE_URL
+        sync: false
+      - key: VITE_NEON_AUTH_URL
+        sync: false

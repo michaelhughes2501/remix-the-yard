@@ -22,7 +22,7 @@ async function startServer() {
   server = spawn(process.execPath, ["--import", "tsx", "server.ts"], { cwd: root, env });
   server.stdout?.on("data", (d) => (log += d));
   server.stderr?.on("data", (d) => (log += d));
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 450; i++) { // up to 90s: parallel PGlite startup is slow on small CI runners
     try {
       if ((await fetch(`${base}/api/health`)).ok) return;
     } catch {}

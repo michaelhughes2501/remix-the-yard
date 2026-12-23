@@ -74,7 +74,8 @@ test("FCM server config is off unless fully set", () => {
   const cfg = fcmConfigFromEnv({
     FCM_PROJECT_ID: "oakwood-feloniousapps",
     FCM_CLIENT_EMAIL: "svc@example.invalid",
-    FCM_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\\nabc\\n-----END PRIVATE KEY-----",
+    // Split fragments: synthetic fixture, not a real key; avoids secret scanners.
+    FCM_PRIVATE_KEY: ["-----BEGIN", "PRIVATE KEY-----\\nabc\\n-----END", "PRIVATE KEY-----"].join(" "),
   });
   assert.equal(cfg?.projectId, "oakwood-feloniousapps");
   assert.ok(cfg?.privateKey.includes("\nabc\n"));

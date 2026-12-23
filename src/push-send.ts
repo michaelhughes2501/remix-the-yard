@@ -112,9 +112,14 @@ export async function sendPushToTokens(
             body: JSON.stringify(buildFcmMessage(deviceToken, notice)),
           },
         );
-        if (res.status === 404 || res.status === 400) {
+        if (!res.ok) {
           const text = await res.text().catch(() => "");
-          if (/UNREGISTERED|INVALID_ARGUMENT|not a valid FCM/i.test(text)) dead.push(deviceToken);
+          if ((res.status === 404 || res.status === 400) && /UNREGISTERED|INVALID_ARGUMENT|not a valid FCM/i.test(text)) {
+            dead.push(deviceToken);
+          } else {
+            // Diagnosable, not silent: bad service account, quota, outage.
+            console.error(`[push] FCM send failed (${res.status}):`, text.slice(0, 200));
+          }
         }
       } catch {
         /* one bad token must not stop the rest */

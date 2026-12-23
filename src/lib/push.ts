@@ -26,11 +26,17 @@ interface PushNotificationsPlugin {
     event: "registrationError",
     listener: (error: unknown) => void,
   ): Promise<{ remove: () => Promise<void> }>;
+  addListener(
+    event: "pushNotificationActionPerformed",
+    listener: (action: { notification?: { data?: Record<string, string> } }) => void,
+  ): Promise<{ remove: () => Promise<void> }>;
 }
 
 const PushNotifications = registerPlugin<PushNotificationsPlugin>("PushNotifications");
 
 let startedForToken: string | null = null;
+let deviceToken: string | null = null;
+let listenerHandles: Array<{ remove: () => Promise<void> }> = [];
 
 /**
  * Ask permission, register with FCM, and save the device token for the
@@ -45,18 +51,47 @@ export async function registerPushNotifications(authToken: string): Promise<bool
   try {
     const permission = await PushNotifications.requestPermissions();
     if (permission.receive !== "granted") return false;
-    await PushNotifications.addListener("registration", (token) => {
+    listenerHandles.push(await PushNotifications.addListener("registration", (token) => {
+      deviceToken = token.value;
       void fetch("/api/push/tokens", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
         body: JSON.stringify({ token: token.value, platform: Capacitor.getPlatform() }),
       }).catch(() => undefined);
-    });
-    await PushNotifications.addListener("registrationError", () => undefined);
+    }));
+    listenerHandles.push(await PushNotifications.addListener("registrationError", () => undefined));
+    listenerHandles.push(await PushNotifications.addListener("pushNotificationActionPerformed", (action) => {
+      const link = action.notification?.data?.link;
+      if (link) window.dispatchEvent(new CustomEvent("changeTab", { detail: link }));
+    }));
     await PushNotifications.register();
     startedForToken = authToken;
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * Logout cleanup: remove this device's token from the former member and
+ * drop native listeners, so pushes never reach a shared device after an
+ * account change. Best-effort; never blocks logout.
+ */
+export async function unregisterPushNotifications(authToken: string): Promise<void> {
+  const handles = listenerHandles;
+  listenerHandles = [];
+  startedForToken = null;
+  const tokenToRemove = deviceToken;
+  deviceToken = null;
+  for (const handle of handles) {
+    try { await handle.remove(); } catch { /* already removed */ }
+  }
+  if (!authToken || !tokenToRemove) return;
+  try {
+    await fetch("/api/push/tokens", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+      body: JSON.stringify({ token: tokenToRemove }),
+    });
+  } catch { /* best-effort */ }
 }

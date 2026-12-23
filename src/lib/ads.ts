@@ -32,8 +32,8 @@ export interface AdConfig {
   units: Record<AdFormat, string>;
 }
 
-const APP_ID_RE = /^ca-app-pub-\d{16}~\d+$/;
-const UNIT_ID_RE = /^ca-app-pub-\d{16}\/\d+$/;
+const APP_ID_RE = /^ca-app-pub-\d{16}~\d{10}$/;
+const UNIT_ID_RE = /^ca-app-pub-\d{16}\/\d{10}$/;
 
 function clean(value: unknown, re: RegExp): string {
   return typeof value === "string" && re.test(value.trim()) ? value.trim() : "";
@@ -110,6 +110,8 @@ interface AdMobPlugin {
   showRewardVideoAd(): Promise<unknown>;
   prepareRewardInterstitialAd?(options: Record<string, unknown>): Promise<void>;
   showRewardInterstitialAd?(): Promise<unknown>;
+  loadAppOpen?(options: Record<string, unknown>): Promise<void>;
+  showAppOpen?(): Promise<void>;
   prepareAppOpenAd?(options: Record<string, unknown>): Promise<void>;
   showAppOpenAd?(): Promise<void>;
 }
@@ -153,6 +155,10 @@ export async function showAdPrivacyOptions(): Promise<boolean> {
   try {
     if (typeof AdMob.showPrivacyOptionsForm !== "function") return false;
     await AdMob.showPrivacyOptionsForm();
+    // Consent may have been withdrawn: drop the cached result so the next
+    // ad request re-checks UMP instead of reusing a stale "true".
+    initialized = false;
+    consentAllowsAds = false;
     return true;
   } catch {
     return false;
@@ -196,12 +202,16 @@ export async function showInterstitialAd(tab: string, config: AdConfig = adConfi
   const blocked = await ready(config, "interstitial", tab);
   if (blocked) return blocked;
   if (!interstitialCapAllows(Date.now(), lastInterstitialAt)) return { shown: false, reason: "capped" };
+  // Reserve the interval before awaiting native work so concurrent callers
+  // cannot both pass the cap and show back-to-back ads.
+  const previousInterstitialAt = lastInterstitialAt;
+  lastInterstitialAt = Date.now();
   try {
     await AdMob.prepareInterstitial({ adId: config.units.interstitial });
     await AdMob.showInterstitial();
-    lastInterstitialAt = Date.now();
     return { shown: true };
   } catch {
+    lastInterstitialAt = previousInterstitialAt;
     return { shown: false, reason: "error" };
   }
 }
@@ -209,9 +219,10 @@ export async function showInterstitialAd(tab: string, config: AdConfig = adConfi
 /** Opt-in only: call from an explicit member tap, never automatically. */
 export async function showRewardedAd(
   format: "rewarded" | "rewardedInterstitial",
+  tab: string,
   config: AdConfig = adConfigFromEnv(),
 ): Promise<AdResult> {
-  const blocked = await ready(config, format);
+  const blocked = await ready(config, format, tab);
   if (blocked) return blocked;
   try {
     if (format === "rewarded") {
@@ -230,15 +241,19 @@ export async function showRewardedAd(
   }
 }
 
-export async function showAppOpenAd(config: AdConfig = adConfigFromEnv()): Promise<AdResult> {
-  const blocked = await ready(config, "appOpen");
+export async function showAppOpenAd(tab: string, config: AdConfig = adConfigFromEnv()): Promise<AdResult> {
+  const blocked = await ready(config, "appOpen", tab);
   if (blocked) return blocked;
   try {
-    if (typeof AdMob.prepareAppOpenAd !== "function" || typeof AdMob.showAppOpenAd !== "function") {
+    // @capacitor-community/admob exposes loadAppOpen/showAppOpen; older
+    // bridges used prepareAppOpenAd/showAppOpenAd. Support both, fake none.
+    const load = AdMob.loadAppOpen ?? AdMob.prepareAppOpenAd;
+    const show = AdMob.showAppOpen ?? AdMob.showAppOpenAd;
+    if (typeof load !== "function" || typeof show !== "function") {
       return { shown: false, reason: "unsupported" };
     }
-    await AdMob.prepareAppOpenAd({ adId: config.units.appOpen });
-    await AdMob.showAppOpenAd();
+    await load.call(AdMob, { adId: config.units.appOpen });
+    await show.call(AdMob);
     return { shown: true };
   } catch {
     return { shown: false, reason: "error" };

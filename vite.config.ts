@@ -16,6 +16,16 @@ export default defineConfig(({mode}) => {
       // hosting, so the Analytics and SpeedInsights tags are rendered only in builds
       // made there (Vercel sets VERCEL=1). Elsewhere those script URLs don't exist.
       'import.meta.env.VITE_ON_VERCEL': JSON.stringify(process.env.VERCEL === '1'),
+      // Neon Auth URL is public (the browser signs in against it). Vercel's
+      // Neon integration only sets REMIXYARD_VITE_NEON_AUTH_URL, which Vite
+      // would not expose. Map just this one public value at build time
+      // instead of widening envPrefix to REMIXYARD_, which would make every
+      // prefixed var (DATABASE_URL, PGPASSWORD, ...) embeddable in the
+      // client bundle. Plain VITE_NEON_AUTH_URL wins (Render / local).
+      'import.meta.env.VITE_NEON_AUTH_URL': JSON.stringify(
+        process.env.VITE_NEON_AUTH_URL || process.env.REMIXYARD_VITE_NEON_AUTH_URL ||
+        env.VITE_NEON_AUTH_URL || env.REMIXYARD_VITE_NEON_AUTH_URL || '',
+      ),
       'process.env.GOOGLE_MAPS_PLATFORM_KEY': JSON.stringify(process.env.GOOGLE_MAPS_PLATFORM_KEY || env.GOOGLE_MAPS_PLATFORM_KEY || ''),
     },
     resolve: {

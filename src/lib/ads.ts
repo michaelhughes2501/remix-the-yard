@@ -116,7 +116,15 @@ interface AdMobPlugin {
   showAppOpenAd?(): Promise<void>;
 }
 
-const AdMob = registerPlugin<AdMobPlugin>("AdMob");
+// Guarded: importing this module in Node tests must not throw when there
+// is no native bridge/window. On device this registers normally.
+const AdMob: AdMobPlugin = (() => {
+  try {
+    return registerPlugin<AdMobPlugin>("AdMob");
+  } catch {
+    return {} as AdMobPlugin;
+  }
+})();
 
 export type AdResult =
   | { shown: true }

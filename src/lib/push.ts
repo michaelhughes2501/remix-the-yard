@@ -32,7 +32,15 @@ interface PushNotificationsPlugin {
   ): Promise<{ remove: () => Promise<void> }>;
 }
 
-const PushNotifications = registerPlugin<PushNotificationsPlugin>("PushNotifications");
+// Guarded: importing this module in Node tests must not throw when there
+// is no native bridge/window. On device this registers normally.
+const PushNotifications: PushNotificationsPlugin = (() => {
+  try {
+    return registerPlugin<PushNotificationsPlugin>("PushNotifications");
+  } catch {
+    return {} as PushNotificationsPlugin;
+  }
+})();
 
 let startedForToken: string | null = null;
 let deviceToken: string | null = null;

@@ -70,6 +70,8 @@ const SafeWalk = lazy(() => import('./components/SafeWalk'));
 const Meetups = lazy(() => import('./components/Meetups'));
 const Achievements = lazy(() => import('./components/Achievements'));
 import AIGuideBot from './components/AIGuideBot';
+import AdBanner from './components/AdBanner';
+import { registerPushNotifications } from './lib/push';
 
 type Tab =
   | 'expedition'
@@ -110,6 +112,12 @@ function MainApp() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     return (localStorage.getItem('theme') as 'light' | 'dark') || 'light';
   });
+
+  // FCM push registration: no-op unless VITE_PUSH_ENABLED=true and the native
+  // push plugin is in the Android build (see src/lib/push.ts).
+  useEffect(() => {
+    if (user && token) void registerPushNotifications(token);
+  }, [user, token]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -629,6 +637,7 @@ function MainApp() {
         </div>
       </div>
 
+      <AdBanner activeTab={activeTab} />
       <SOSButton />
 
       {activeTab !== 'ai-guide' && (

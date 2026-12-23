@@ -5,7 +5,7 @@ import React, { type ReactNode } from 'react';
 
 export const SUPPORT_EMAIL = 'michaelhughes2501@gmail.com';
 const APP_NAME = 'The Yard';
-const UPDATED = 'December 11, 2026';
+const UPDATED = 'December 22, 2026';
 
 export const LEGAL_PATHS = ['/privacy', '/terms', '/child-safety', '/delete-account'] as const;
 
@@ -64,14 +64,14 @@ function PrivacyPolicy() {
         <li><strong>Video calls:</strong> calls run directly between the two members&apos; devices. We store who called whom and when, not the audio or video.</li>
         <li><strong>Location:</strong> the service map can use your device&apos;s location to show nearby services, only when you allow it, and we don&apos;t store that. During a Safe Walk, if you turn on location sharing, we store your location every 30 seconds until the walk ends, and show it to the member or moderators you picked to watch over you.</li>
         <li><strong>AI Guide:</strong> what you type to the AI Guide and other AI tools is sent to Google&apos;s Gemini service to write the answer.</li>
-        <li><strong>Technical data:</strong> basic server logs (such as IP address and errors) to keep the service running and secure.</li>
+        <li><strong>Technical data:</strong> basic server logs (such as IP address and errors) to keep the service running and secure. In the Android app, Firebase Crashlytics collects crash logs and device and app information when the app crashes, and Google Analytics collects app usage and interaction data, so we can find and fix problems. We do not use this data for advertising.</li>
       </List>
       <H2>How we use it</H2>
       <p>To run your account, show your profile to other members, deliver messages and calls, answer AI questions, keep the community safe (including reviewing reports), and fix problems. We do not sell your data and we do not show ads.</p>
       <H2>Who we share it with</H2>
       <List>
         <li><strong>Other members</strong> see your profile (minus anything you hide), your posts and the messages you send them.</li>
-        <li><strong>Service providers</strong> that run the app for us: Neon (database, sign-in and file storage), Render (hosting) and Google (Gemini AI, and Google Maps for the service map).</li>
+        <li><strong>Service providers</strong> that run the app for us: Neon (database, sign-in and file storage), Render (hosting) and Google (Gemini AI, Google Maps for the service map, and Firebase Crashlytics and Google Analytics for crash reporting and app usage data in the Android app).</li>
         <li><strong>The law:</strong> we share information when the law requires it, or to protect someone from serious harm.</li>
       </List>
       <H2>How long we keep it</H2>

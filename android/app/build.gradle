@@ -68,11 +68,20 @@ dependencies {
 
 apply from: 'capacitor.build.gradle'
 
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
+// Firebase Crashlytics + Analytics for the clean oakwood-feloniousapps project
+// (package com.feloniousapps.theyard), gated on the owner-placed
+// android/app/google-services.json. That file is gitignored and must never be
+// committed; without it this block is skipped and the build is unchanged.
+// Plugin classpaths are declared in android/build.gradle.
+if (file('google-services.json').exists()) {
+    apply plugin: 'com.google.gms.google-services'
+    apply plugin: 'com.google.firebase.crashlytics'
+
+    dependencies {
+        implementation platform('com.google.firebase:firebase-bom:33.7.0')
+        implementation 'com.google.firebase:firebase-crashlytics'
+        implementation 'com.google.firebase:firebase-analytics'
     }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+} else {
+    logger.info("google-services.json not found, Firebase Crashlytics/Analytics not applied")
 }

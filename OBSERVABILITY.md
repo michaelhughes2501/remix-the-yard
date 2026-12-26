@@ -1,6 +1,8 @@
 # Observability, monetization & BigQuery — The Yard (Dec 15, 2026)
 
 ## Crashlytics + Google Analytics (wired repo-side, env/config-gated)
+
+- Dec 25, 2026 version update: google-services plugin 4.6.0, Firebase BoM 35.3.0, Crashlytics Gradle plugin 3.0.8 (already current). Conditional gating on private `google-services.json` unchanged (never commit it); ads remain OFF. Before a telemetry-enabled submission: declare Crash logs + Diagnostics (and app interactions for Analytics) in Play Data safety, keep privacy disclosure matching, and force a test crash in a release build to confirm it appears in Crashlytics.
 - Android: `android/app/build.gradle` applies google-services + Crashlytics
   plugins and Firebase Crashlytics/Analytics deps ONLY if
   `android/app/google-services.json` exists. Without it the build is unchanged.
